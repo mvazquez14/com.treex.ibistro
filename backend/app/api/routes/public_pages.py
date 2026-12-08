@@ -99,6 +99,7 @@ async def _quote_form(request: Request) -> PublicQuoteIn:
         event_date=_event_date(_text(form, "event_date")),
         slot_id=slot_id,
         guest_count=int_field(_text(form, "guest_count"), "Los invitados"),
+        package_quantity=float_field(_text(form, "package_quantity") or "1", "La cantidad del paquete"),
         full_name=_text(form, "full_name"),
         phone=_text(form, "phone"),
         whatsapp_phone=_text(form, "whatsapp_phone"),
@@ -109,6 +110,7 @@ async def _quote_form(request: Request) -> PublicQuoteIn:
         extras=extras,
         delivery_zone_id=optional_uuid(_text(form, "delivery_zone_id")),
         start_time=start_time,
+        setup_time=_text(form, "setup_time") or None,
     )
 
 
@@ -176,4 +178,40 @@ async def send_quote(
         "public/result.html",
         {"page": created, "business_name": data.full_name},
         status_code=status.HTTP_201_CREATED,
+    )
+
+
+@router.get("/c/{slug}/order/{public_token}")
+async def order_tracking(
+    request: Request, session: SessionDep, slug: str, public_token: UUID
+) -> Response:
+    from app.services import restaurant_orders
+    from app.services.restaurant_orders import status_label
+
+    try:
+        page = await quoting.landing_page(session, slug)
+        order = await restaurant_orders.get_public_order(session, public_token)
+    except HTTPException as exc:
+        return _error(request, exc)
+    if str(order.tracking_url).find(f"/c/{slug}/") < 0 and page.slug != slug:
+        return _error(
+            request,
+            HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No se encontró el pedido"),
+        )
+    return templates.TemplateResponse(
+        request,
+        "public/order_tracking.html",
+        {
+            "page": page,
+            "order": order,
+            "status_label": status_label(order.status),
+            "status_steps": [
+                ("new", "Recibido"),
+                ("accepted", "Aceptado"),
+                ("preparing", "En preparación"),
+                ("ready", "Listo"),
+                ("out_for_delivery", "En camino"),
+                ("delivered", "Entregado"),
+            ],
+        },
     )

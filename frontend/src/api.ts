@@ -1,3 +1,14 @@
+export type ProviderType =
+  | "catering"
+  | "event_venue"
+  | "decoration"
+  | "furniture_rental"
+  | "audio_lighting"
+  | "floral_design"
+  | "bar_mixology"
+  | "photo_video"
+  | "restaurant"
+
 export class ApiError extends Error {
   status: number
 
@@ -19,6 +30,10 @@ export type Session = {
   impersonating?: string | null
   is_superuser?: boolean
   onboarding_completed?: boolean
+  provider_type?: ProviderType
+  provider_types?: ProviderType[]
+  requires_recipes?: boolean
+  security_deposit_amount?: number
 }
 
 type Json = Record<string, unknown> | unknown[] | undefined
