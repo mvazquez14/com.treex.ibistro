@@ -65,6 +65,9 @@
       customerPhone: "",
       paymentMethod: config.acceptsCash ? "CASH" : "TRANSFER",
       customerNotes: "",
+      scheduleMode: "now",
+      scheduleDate: "",
+      scheduleTime: "",
       submitting: false,
       checkoutOpen: false,
       async init() {
@@ -212,6 +215,18 @@
           this.error = "Completa la zona y dirección de entrega"
           return
         }
+        let scheduledFor = null
+        if (this.scheduleMode === "later") {
+          if (!this.scheduleDate || !this.scheduleTime) {
+            this.error = "Indica fecha y hora para programar el pedido"
+            return
+          }
+          scheduledFor = new Date(this.scheduleDate + "T" + this.scheduleTime + ":00").toISOString()
+          if (Number.isNaN(Date.parse(scheduledFor))) {
+            this.error = "La fecha u hora programada no es válida"
+            return
+          }
+        }
         this.submitting = true
         try {
           const payload = {
@@ -223,6 +238,7 @@
             delivery_references: this.fulfillment === "delivery" ? this.deliveryReferences.trim() : "",
             payment_method: this.paymentMethod,
             customer_notes: this.customerNotes.trim() || null,
+            scheduled_for: scheduledFor,
             items: this.cart.map((row) => ({
               menu_item_id: row.menu_item_id,
               quantity: row.quantity,
@@ -599,6 +615,20 @@
               </label>
               <label class="block text-sm">Referencias
                 <input class="mt-1" x-model="deliveryReferences" placeholder="Entre calles, color de fachada…">
+              </label>
+            </div>
+          </template>
+          <div class="flex gap-2">
+            <button type="button" class="flex-1 rounded-full px-3 py-2 text-sm font-semibold" :class="scheduleMode === 'now' ? 'bg-[#FACC15] text-[#060604]' : 'border border-zinc-700'" @click="scheduleMode = 'now'">Pedir ahora</button>
+            <button type="button" class="flex-1 rounded-full px-3 py-2 text-sm font-semibold" :class="scheduleMode === 'later' ? 'bg-[#FACC15] text-[#060604]' : 'border border-zinc-700'" @click="scheduleMode = 'later'">Programar para después</button>
+          </div>
+          <template x-if="scheduleMode === 'later'">
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block text-sm">Fecha
+                <input class="mt-1" type="date" x-model="scheduleDate">
+              </label>
+              <label class="block text-sm">Hora
+                <input class="mt-1" type="time" x-model="scheduleTime">
               </label>
             </div>
           </template>

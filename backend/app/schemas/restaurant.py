@@ -176,7 +176,26 @@ class PublicOrderIn(BaseModel):
     delivery_references: str = ""
     payment_method: PaymentMethod
     customer_notes: str | None = None
+    scheduled_for: datetime | None = None
     items: list[OrderLineIn]
+
+
+class DeskOrderIn(BaseModel):
+    """Authenticated POS / kitchen desk order create."""
+
+    customer_name: str
+    customer_phone: str
+    fulfillment_type: FulfillmentType
+    delivery_zone_id: UUID | None = None
+    delivery_address: str = ""
+    delivery_references: str = ""
+    payment_method: PaymentMethod
+    customer_notes: str | None = None
+    scheduled_for: datetime | None = None
+    items: list[OrderLineIn]
+    # send_to_kitchen → preparing; charge → preparing + paid
+    send_to_kitchen: bool = True
+    mark_paid: bool = False
 
 
 class PublicOrderOut(BaseModel):
@@ -210,6 +229,7 @@ class RestaurantOrderRead(BaseModel):
     receipt_file_url: str | None = None
     status: RestaurantOrderStatus
     customer_notes: str | None = None
+    scheduled_for: datetime | None = None
     created_at: datetime
     tracking_url: str = ""
 

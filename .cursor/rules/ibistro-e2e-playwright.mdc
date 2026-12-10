@@ -1,0 +1,29 @@
+---
+description: Estándar y ejecución autónoma de pruebas E2E con Playwright para iBistro (Stripe Checkout test.treex.com.mx/ibistro, onboarding multi-giro, catálogos/menús y micro-landing /c/{slug}).
+globs: ["frontend/e2e/**/*.ts", "frontend/playwright.config.ts"]
+alwaysApply: false
+---
+
+# Reglas de Testing E2E Autónomo — iBistro (Playwright)
+
+## 1. Entorno y Variables de Prueba (`frontend/e2e/.env.e2e` o `process.env`)
+- **URL Base:** `E2E_BASE_URL` (default: `https://test.treex.com.mx/ibistro`).
+- **Correo Base:** `mavp90@hotmail.com` (para corridas multi-giro en paralelo o secuenciales, usa subaddressing `mavp90+ibistro-{giro}-{timestamp}@hotmail.com` para evitar colisiones `UNIQUE` en `user.email`, manteniendo `mavp90@hotmail.com` en el test principal).
+- **Teléfono de Registro / Negocio:** `3331498200` (y variantes únicas por giro en `tenant.whatsapp_phone` como `3331498201`..`3331498209` si la BD exige `uq_tenant_whatsapp_present`).
+- **WhatsApp Cliente en Micro-Landing (`/c/{slug}`):** `3316707978` (formato mexicano 10 dígitos o `+523316707978`).
+- **Tarjeta de Pruebas Stripe:** `4242 4242 4242 4242`, expiración `12/34`, CVC `123`, código postal `45047`.
+
+## 2. Manejo de Stripe Checkout e Iframes
+- Cuando el flujo redirija a `checkout.stripe.com` o monte un `iframe[name^="__privateStripeFrame"]`:
+  - Espera con `page.waitForURL(/checkout\.stripe\.com/, { timeout: 30_000 })` o localiza el `frameLocator` correspondiente.
+  - Llena email, número de tarjeta (`4242424242424242`), expiración (`12/34`), CVC (`123`) y nombre titular.
+  - Haz clic en el botón de suscripción/pago y espera la redirección de regreso al onboarding/dashboard de iBistro (`timeout: 45_000`).
+
+## 3. Reglas de Selectores para HeroUI v3 y Alpine.js
+- En el Dashboard (React + HeroUI v3): prioriza `getByRole`, `getByLabel`, `getByPlaceholder` y `getByText`. Para el `Select` múltiple de **Giro del proveedor**, haz clic en el trigger (`getByRole('button', { name: /giro del proveedor/i })`), selecciona las opciones en el listbox y cierra el popover (`Escape`) antes de interactuar con **Categorías de servicio**.
+- En la Micro-Landing (`/c/{slug}` — Jinja2 + Alpine.js): espera a que `window.Alpine` esté hidratado (`networkidle` + visibilidad del formulario) antes de llenar pasos del wizard o agregar platillos al carrito.
+- **Fixtures Automáticos:** Genera dinámicamente en `frontend/e2e/fixtures/` (usando Node `Buffer` PNG válido de 100x100px) los archivos `test-logo.png`, `test-package.png` y `test-receipt.png` antes de correr los tests para que las subidas de archivos (`setInputFiles`) nunca fallen por archivo faltante.
+
+## 4. Ejecución Autónoma y Autocuración (Self-Healing)
+- Ejecuta Playwright con `bunx playwright test --reporter=list,html` (timeout por test: `120_000` ms, `retries: 1`, `trace: 'on-first-retry'`, `screenshot: 'only-on-failure'`).
+- Si un test falla por selector desactualizado o timing de red, inspecciona el screenshot/trace generado en `frontend/test-results/`, corrige el locator o espera en el spec y vuelve a ejecutar hasta que toda la suite pase en verde.

@@ -185,8 +185,18 @@ export function OnboardingWizard() {
           ...(payload.accepts_cash ? ["cash"] : []),
           ...(payload.accepts_transfer ? ["transfer"] : []),
         ])
+        const fallbackDays = [
+          { id: 0, label: "Lunes" },
+          { id: 1, label: "Martes" },
+          { id: 2, label: "Miércoles" },
+          { id: 3, label: "Jueves" },
+          { id: 4, label: "Viernes" },
+          { id: 5, label: "Sábado" },
+          { id: 6, label: "Domingo" },
+        ]
+        const sourceDays = Array.isArray(payload.days) && payload.days.length > 0 ? payload.days : fallbackDays
         setDays(
-          payload.days.map((day) => ({
+          sourceDays.map((day) => ({
             ...day,
             active: false,
             start: "10:00",

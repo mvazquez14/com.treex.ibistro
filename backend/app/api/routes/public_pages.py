@@ -198,16 +198,32 @@ async def order_tracking(
             request,
             HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No se encontró el pedido"),
         )
+    status_value = (
+        order.status.value if hasattr(order.status, "value") else str(order.status)
+    )
+    payment_value = (
+        order.payment_method.value
+        if hasattr(order.payment_method, "value")
+        else str(order.payment_method)
+    )
+    fulfillment_value = (
+        order.fulfillment_type.value
+        if hasattr(order.fulfillment_type, "value")
+        else str(order.fulfillment_type)
+    )
     return templates.TemplateResponse(
         request,
         "public/order_tracking.html",
         {
             "page": page,
             "order": order,
+            "public_token": str(order.public_token),
+            "status_value": status_value,
+            "payment_method_value": payment_value,
+            "fulfillment_value": fulfillment_value,
             "status_label": status_label(order.status),
             "status_steps": [
                 ("new", "Recibido"),
-                ("accepted", "Aceptado"),
                 ("preparing", "En preparación"),
                 ("ready", "Listo"),
                 ("out_for_delivery", "En camino"),

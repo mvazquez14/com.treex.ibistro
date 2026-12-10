@@ -29,18 +29,39 @@ import { Button, Input } from "@/ui/controls"
 
 type Item = { to: string; label: string; icon: ReactNode }
 
+const EVENT_GIROS = new Set([
+  "catering",
+  "event_venue",
+  "decoration",
+  "furniture_rental",
+  "audio_lighting",
+  "floral_design",
+  "bar_mixology",
+  "photo_video",
+])
+
+export function isPureRestaurant(providerTypes: string[]): boolean {
+  const types = providerTypes.length ? providerTypes : ["catering"]
+  return types.includes("restaurant") && !types.some((type) => EVENT_GIROS.has(type))
+}
+
 function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: string; items: Item[] }[] {
   const hasCatering = providerTypes.includes("catering")
   const hasRestaurant = providerTypes.includes("restaurant")
   const venue = providerTypes.includes("event_venue")
+  const pureRestaurant = isPureRestaurant(providerTypes)
   const catalogTitle = venue ? "Renta y Paquetes" : "Catálogo y Paquetes"
   const packageLabel = venue ? "Paquetes de renta" : "Paquetes y servicios"
   const extrasLabel = venue ? "Servicios adicionales" : "Adicionales / Extras"
   const resourcesLabel = venue ? "Mobiliario e instalaciones" : "Inventario y equipo"
   const operationItems: Item[] = [
     { to: "/calendario", label: "Calendario", icon: <Calendar width={18} height={18} /> },
-    { to: "/reservations", label: "Reservaciones", icon: <ListUl width={18} height={18} /> },
-    { to: "/quotes", label: "Cotizaciones", icon: <FileText width={18} height={18} /> },
+    ...(!pureRestaurant
+      ? [
+          { to: "/reservations", label: "Reservaciones", icon: <ListUl width={18} height={18} /> },
+          { to: "/quotes", label: "Cotizaciones", icon: <FileText width={18} height={18} /> },
+        ]
+      : []),
     ...(hasRestaurant
       ? [{ to: "/orders", label: "Pedidos en Vivo", icon: <ShoppingBag width={18} height={18} /> }]
       : []),

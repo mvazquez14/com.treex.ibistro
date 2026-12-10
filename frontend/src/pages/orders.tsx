@@ -28,6 +28,7 @@ type Order = {
   payment_method: string
   status: string
   customer_notes?: string | null
+  scheduled_for?: string | null
   created_at: string
 }
 
@@ -41,30 +42,68 @@ type Counts = {
 
 const FILTERS: Array<{ key: string; label: string }> = [
   { key: "new", label: "Nuevos" },
-  { key: "preparing", label: "En cocina" },
-  { key: "ready", label: "Listos / En camino" },
+  { key: "preparing", label: "En Cocina" },
+  { key: "ready", label: "Listos / En Camino" },
   { key: "delivered", label: "Entregados" },
   { key: "cancelled", label: "Cancelados" },
 ]
 
-const NEXT: Record<string, string | null> = {
-  new: "accepted",
-  accepted: "preparing",
-  preparing: "ready",
-  ready: "out_for_delivery",
-  out_for_delivery: "delivered",
-  delivered: null,
-  cancelled: null,
-}
-
 const LABEL: Record<string, string> = {
   new: "Nuevo",
-  accepted: "Aceptado",
+  accepted: "En cocina",
   preparing: "En cocina",
   ready: "Listo",
   out_for_delivery: "En camino",
   delivered: "Entregado",
   cancelled: "Cancelado",
+}
+
+function nextStatus(order: Order): { status: string; label: string } | null {
+  if (order.status === "new") {
+    return { status: "preparing", label: "Marcar Aceptado" }
+  }
+  if (order.status === "preparing" || order.status === "accepted") {
+    if (order.fulfillment_type === "delivery") {
+      return { status: "out_for_delivery", label: "Marcar Listo / En Camino" }
+    }
+    return { status: "ready", label: "Marcar Listo / En Camino" }
+  }
+  if (order.status === "ready" || order.status === "out_for_delivery") {
+    return { status: "delivered", label: "Marcar Entregado" }
+  }
+  return null
+}
+
+function ItemsBreakdown({
+  items,
+  compact = false,
+}: {
+  items: Order["items_json"]
+  compact?: boolean
+}) {
+  return (
+    <div className={compact ? "mt-2 space-y-1" : "space-y-3"}>
+      {items.map((item, index) => (
+        <div
+          key={`${item.name}-${index}`}
+          className={compact ? "text-sm text-zinc-300" : "rounded-xl border border-zinc-800 p-3"}
+        >
+          <p className={compact ? "" : "font-semibold text-white"}>
+            {item.quantity}× {item.name}
+          </p>
+          {(item.variants ?? []).map((variant) => (
+            <p
+              key={`${variant.group_name}-${variant.option_name}`}
+              className="text-xs text-zinc-400"
+            >
+              {variant.group_name}: {variant.option_name}
+            </p>
+          ))}
+          {item.notes ? <p className="text-xs text-zinc-500">Nota: {item.notes}</p> : null}
+        </div>
+      ))}
+    </div>
+  )
 }
 
 export function OrdersPage() {
@@ -82,11 +121,10 @@ export function OrdersPage() {
   const orders = useQuery({
     queryKey: ["restaurant-orders", filter],
     queryFn: () => {
-      const status =
-        filter === "ready"
-          ? undefined
-          : filter
-      return api<Order[]>(`/restaurant-orders${status ? `?status=${status}` : ""}`)
+      if (filter === "ready" || filter === "preparing") {
+        return api<Order[]>("/restaurant-orders")
+      }
+      return api<Order[]>(`/restaurant-orders?status=${filter}`)
     },
     refetchInterval: 8_000,
   })
@@ -99,10 +137,11 @@ export function OrdersPage() {
     if (filter === "preparing") {
       return all.filter((row) => row.status === "accepted" || row.status === "preparing")
     }
-    return all
+    return all.filter((row) => row.status === filter)
   }, [orders.data, filter])
 
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null
+  const action = selected ? nextStatus(selected) : null
 
   useEffect(() => {
     const list = orders.data ?? []
@@ -156,12 +195,18 @@ export function OrdersPage() {
       </style></head><body>
       <h1>${order.order_number}</h1>
       <div class="muted">${order.customer_name} · ${order.customer_phone}</div>
-      <div class="muted">${order.fulfillment_type === "delivery" ? `Domicilio: ${order.delivery_address}` : "Recoger en sucursal"}</div>
+      <div class="muted">${order.fulfillment_type === "delivery" ? `Domicilio: ${order.delivery_address}` : order.fulfillment_type === "dine_in" ? "En sucursal" : "Recoger en sucursal"}</div>
       <hr/>${lines}<hr/>
       <div>Total: ${money(order.total_amount)}</div>
       <div class="muted">${order.customer_notes || ""}</div>
       <script>window.print()</script></body></html>`)
     win.document.close()
+  }
+
+  function modalityLabel(type: string) {
+    if (type === "delivery") return "Domicilio"
+    if (type === "dine_in") return "En sucursal"
+    return "Recoger"
   }
 
   return (
@@ -200,24 +245,32 @@ export function OrdersPage() {
               type="button"
               onClick={() => setSelectedId(row.id)}
               className={`w-full rounded-2xl border p-4 text-left ${
-                selected?.id === row.id ? "border-accent bg-background-secondary" : "border-zinc-800 bg-background-secondary"
+                selected?.id === row.id
+                  ? "border-accent bg-background-secondary"
+                  : "border-zinc-800 bg-background-secondary"
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-base font-semibold text-white">{row.order_number}</p>
                   <p className="text-sm text-zinc-400">
-                    {row.customer_name} · {row.fulfillment_type === "delivery" ? "Domicilio" : "Recoger"}
+                    {row.customer_name} · {modalityLabel(row.fulfillment_type)}
+                    {row.scheduled_for
+                      ? ` · Programado ${new Date(row.scheduled_for).toLocaleString("es-MX", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}`
+                      : ""}
                   </p>
                 </div>
                 <StatusPill color={row.status === "new" ? "warning" : "success"}>
                   {LABEL[row.status] ?? row.status}
                 </StatusPill>
               </div>
-              <p className="mt-2 text-sm text-zinc-300">
-                {row.items_json.map((item) => `${item.quantity}× ${item.name}`).join(", ")}
+              <ItemsBreakdown items={row.items_json} compact />
+              <p className="mt-2 text-sm font-semibold tabular-nums text-accent">
+                {money(row.total_amount)}
               </p>
-              <p className="mt-2 text-sm font-semibold tabular-nums text-accent">{money(row.total_amount)}</p>
             </button>
           ))}
           {!rows.length ? (
@@ -237,21 +290,7 @@ export function OrdersPage() {
                   {selected.customer_name} · {selected.customer_phone}
                 </p>
               </div>
-              <div className="space-y-3">
-                {selected.items_json.map((item, index) => (
-                  <div key={`${item.name}-${index}`} className="rounded-xl border border-zinc-800 p-3">
-                    <p className="font-semibold text-white">
-                      {item.quantity}× {item.name}
-                    </p>
-                    {(item.variants ?? []).map((variant) => (
-                      <p key={`${variant.group_name}-${variant.option_name}`} className="text-xs text-zinc-400">
-                        {variant.group_name}: {variant.option_name}
-                      </p>
-                    ))}
-                    {item.notes ? <p className="text-xs text-zinc-500">Nota: {item.notes}</p> : null}
-                  </div>
-                ))}
-              </div>
+              <ItemsBreakdown items={selected.items_json} />
               {selected.customer_notes ? (
                 <p className="rounded-xl border border-zinc-800 bg-background-tertiary p-3 text-sm text-zinc-300">
                   Cocina: {selected.customer_notes}
@@ -259,20 +298,26 @@ export function OrdersPage() {
               ) : null}
               <div className="flex justify-between text-sm">
                 <span className="text-zinc-400">Total</span>
-                <span className="font-semibold tabular-nums text-accent">{money(selected.total_amount)}</span>
+                <span className="font-semibold tabular-nums text-accent">
+                  {money(selected.total_amount)}
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="bordered" className="rounded-full" onPress={() => printTicket(selected)}>
+                <Button
+                  variant="bordered"
+                  className="rounded-full"
+                  onPress={() => printTicket(selected)}
+                >
                   <Printer width={16} height={16} /> Imprimir ticket
                 </Button>
-                {NEXT[selected.status] ? (
+                {action ? (
                   <Button
                     className="rounded-full bg-accent text-accent-foreground font-semibold"
                     onPress={() =>
-                      advance.mutate({ id: selected.id, status: NEXT[selected.status] as string })
+                      advance.mutate({ id: selected.id, status: action.status })
                     }
                   >
-                    Marcar {LABEL[NEXT[selected.status] as string]}
+                    {action.label}
                   </Button>
                 ) : null}
                 {selected.status !== "cancelled" && selected.status !== "delivered" ? (

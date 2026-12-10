@@ -52,6 +52,7 @@ async def public_order_status(
 async def public_order_receipt(
     session: SessionDep,
     public_token: UUID,
+    tasks: BackgroundTasks,
     receipt: UploadFile = File(),
 ) -> RestaurantOrderRead:
     order = await restaurant_orders.get_public_order(session, public_token)
@@ -65,7 +66,9 @@ async def public_order_receipt(
     row = result.first()
     tenant_id = row.tenant_id if row is not None else order.id
     url = await save_gallery_photo(tenant_id, receipt, folder_name="receipts")
-    updated = await restaurant_orders.upload_receipt(session, public_token, url)
+    updated = await restaurant_orders.upload_receipt(
+        session, public_token, url, tasks=tasks
+    )
     await session.commit()
     return updated
 

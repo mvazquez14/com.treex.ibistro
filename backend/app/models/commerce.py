@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Column, Date, Integer, Time
+from sqlalchemy import Boolean, Column, Date, DateTime, Integer, Time
 from sqlmodel import Field, SQLModel
 
 from app.models.columns import (
@@ -233,6 +233,10 @@ class RestaurantOrder(SQLModel, table=True):
     inventory_settled: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, server_default="false"),
+    )
+    scheduled_for: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True, index=True),
     )
     created_at: datetime = Field(default_factory=utcnow, sa_column=created_at_column())
 
