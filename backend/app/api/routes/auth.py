@@ -48,9 +48,9 @@ def clear_session_cookie(response: Response) -> None:
 
 
 @router.get("/login")
-async def login_entry() -> RedirectResponse:
+async def login_entry(return_to: str | None = None) -> RedirectResponse:
     return RedirectResponse(
-        url=nuna_login_redirect(DEFAULT_RETURN_TO),
+        url=nuna_login_redirect(_safe_return_to(return_to)),
         status_code=302,
     )
 

@@ -16,6 +16,7 @@ import {
   LayoutCells,
   ListUl,
   Magnifier,
+  Persons,
   ShoppingBag,
   Tag,
 } from "@gravity-ui/icons"
@@ -23,24 +24,46 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { useState } from "react"
 
-import type { Session } from "@/api"
+import { api, type Session } from "@/api"
 import { NotificationBell } from "@/components/shell/Notifications"
+import { PwaInstallButton } from "@/components/shell/PwaInstallButton"
 import { Button, Input } from "@/ui/controls"
 
 type Item = { to: string; label: string; icon: ReactNode }
+
+const EVENT_GIROS = new Set([
+  "catering",
+  "event_venue",
+  "decoration",
+  "furniture_rental",
+  "audio_lighting",
+  "floral_design",
+  "bar_mixology",
+  "photo_video",
+])
+
+export function isPureRestaurant(providerTypes: string[]): boolean {
+  const types = providerTypes.length ? providerTypes : ["catering"]
+  return types.includes("restaurant") && !types.some((type) => EVENT_GIROS.has(type))
+}
 
 function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: string; items: Item[] }[] {
   const hasCatering = providerTypes.includes("catering")
   const hasRestaurant = providerTypes.includes("restaurant")
   const venue = providerTypes.includes("event_venue")
+  const pureRestaurant = isPureRestaurant(providerTypes)
   const catalogTitle = venue ? "Renta y Paquetes" : "Catálogo y Paquetes"
   const packageLabel = venue ? "Paquetes de renta" : "Paquetes y servicios"
   const extrasLabel = venue ? "Servicios adicionales" : "Adicionales / Extras"
   const resourcesLabel = venue ? "Mobiliario e instalaciones" : "Inventario y equipo"
   const operationItems: Item[] = [
     { to: "/calendario", label: "Calendario", icon: <Calendar width={18} height={18} /> },
-    { to: "/reservations", label: "Reservaciones", icon: <ListUl width={18} height={18} /> },
-    { to: "/quotes", label: "Cotizaciones", icon: <FileText width={18} height={18} /> },
+    ...(!pureRestaurant
+      ? [
+          { to: "/reservations", label: "Reservaciones", icon: <ListUl width={18} height={18} /> },
+          { to: "/quotes", label: "Cotizaciones", icon: <FileText width={18} height={18} /> },
+        ]
+      : []),
     ...(hasRestaurant
       ? [{ to: "/orders", label: "Pedidos en Vivo", icon: <ShoppingBag width={18} height={18} /> }]
       : []),
@@ -56,7 +79,13 @@ function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: 
           {
             title: "Menú y Carta",
             items: [
-              { to: "/menu-catalog", label: "Carta y Variantes", icon: <Cup width={18} height={18} /> },
+              { to: "/carta-categories", label: "Categorías", icon: <Tag width={18} height={18} /> },
+              { to: "/menu-catalog", label: "Platillos", icon: <Cup width={18} height={18} /> },
+              {
+                to: "/menu-modifiers",
+                label: "Variantes y Extras",
+                icon: <LayoutCells width={18} height={18} />,
+              },
               ...(requiresRecipes
                 ? [{ to: "/menu/recipes", label: "Recetas y Costeo", icon: <Cup width={18} height={18} /> }]
                 : []),
@@ -111,6 +140,20 @@ function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: 
 
 const dashboardItem: Item = { to: "/", label: "Dashboard", icon: <House width={18} height={18} /> }
 
+function adminNavGroups(): { title: string; items: Item[] }[] {
+  return [
+    {
+      title: "Platform Admin",
+      items: [
+        { to: "/admin/tenants", label: "Proveedores", icon: <Persons width={18} height={18} /> },
+        { to: "/admin/categories", label: "Categorías de Servicio", icon: <Tag width={18} height={18} /> },
+        { to: "/admin/provider-types", label: "Giros y Reglas", icon: <LayoutCells width={18} height={18} /> },
+        { to: "/admin/settings", label: "Integraciones y Mapa", icon: <Gear width={18} height={18} /> },
+      ],
+    },
+  ]
+}
+
 function NavItem({ item, collapsed }: { item: Item; collapsed: boolean }) {
   const path = useRouterState({ select: (state) => state.location.pathname })
   const active = item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`)
@@ -134,14 +177,28 @@ export function AppShell({ session, children }: { session: Session; children: Re
   const [search, setSearch] = useState("")
   const landing = session.slug ? `${session.public_base_url || ""}/c/${session.slug}` : ""
   const initial = (session.business_name || "I").slice(0, 1).toUpperCase()
-  const dynamicGroups = navGroups(session.provider_types || [session.provider_type || "catering"], session.requires_recipes ?? true)
-  const catalog = [dashboardItem, ...dynamicGroups.flatMap((group) => group.items)]
+  const platformAdmin = Boolean(session.is_superuser && !session.impersonating)
+  const dynamicGroups = platformAdmin
+    ? adminNavGroups()
+    : navGroups(session.provider_types || [session.provider_type || "catering"], session.requires_recipes ?? true)
+  const catalog = platformAdmin
+    ? dynamicGroups.flatMap((group) => group.items)
+    : [dashboardItem, ...dynamicGroups.flatMap((group) => group.items)]
 
   function goSearch() {
     const needle = search.trim().toLowerCase()
     if (!needle) return
     const hit = catalog.find((item) => item.label.toLowerCase().includes(needle))
     if (hit) void navigate({ to: hit.to as never })
+  }
+
+  async function stopImpersonation() {
+    try {
+      await api<{ redirect_url: string }>("/platform/impersonate/stop", { method: "POST" })
+    } catch {
+      /* still leave */
+    }
+    window.location.href = "/dashboard/admin/tenants"
   }
 
   return (
@@ -163,9 +220,11 @@ export function AppShell({ session, children }: { session: Session; children: Re
           )}
         </div>
         <nav className="flex-1 overflow-y-auto px-2">
-          <div className="mb-2">
-            <NavItem item={dashboardItem} collapsed={collapsed} />
-          </div>
+          {platformAdmin ? null : (
+            <div className="mb-2">
+              <NavItem item={dashboardItem} collapsed={collapsed} />
+            </div>
+          )}
           {collapsed ? (
             <div className="flex flex-col gap-1">
               {dynamicGroups.flatMap((group) => group.items.map((item) => <NavItem key={item.to} item={item} collapsed />))}
@@ -192,25 +251,25 @@ export function AppShell({ session, children }: { session: Session; children: Re
             </Accordion>
           )}
         </nav>
-        <div className="border-t border-zinc-800 p-2">
-          <a
-            href={session.billing_url || "#"}
-            className="flex items-center gap-3 rounded-lg px-3 py-2 text-base text-zinc-300 hover:bg-background-tertiary"
-          >
-            <File width={18} height={18} />
-            {collapsed ? null : "Facturación Nuna"}
-          </a>
-        </div>
+        {platformAdmin ? null : (
+          <div className="border-t border-zinc-800 p-2">
+            <a
+              href={session.billing_url || "#"}
+              className="flex items-center gap-3 rounded-lg px-3 py-2 text-base text-zinc-300 hover:bg-background-tertiary"
+            >
+              <File width={18} height={18} />
+              {collapsed ? null : "Facturación Nuna"}
+            </a>
+          </div>
+        )}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         {session.impersonating ? (
           <div className="bg-accent px-4 py-2 text-center text-sm font-medium text-accent-foreground">
             Viendo la cuenta de {session.impersonating}.
-            <form className="inline" method="post" action="/admin/impersonate/stop">
-              <button className="ml-2 underline" type="submit">
-                Volver al admin
-              </button>
-            </form>
+            <button className="ml-2 underline" type="button" onClick={() => void stopImpersonation()}>
+              Volver al admin
+            </button>
           </div>
         ) : null}
         <header className="flex h-16 shrink-0 items-center gap-3 overflow-x-auto border-b border-zinc-800 px-4">
@@ -247,6 +306,7 @@ export function AppShell({ session, children }: { session: Session; children: Re
                 ↗
               </a>
             ) : null}
+            <PwaInstallButton />
             <NotificationBell />
             <span className="inline-flex h-10 max-w-[180px] items-center truncate whitespace-nowrap rounded-full border border-zinc-800 bg-background-tertiary px-3 text-sm text-zinc-100">
               {session.business_name}

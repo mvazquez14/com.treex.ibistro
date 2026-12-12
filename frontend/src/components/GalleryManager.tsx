@@ -2,6 +2,8 @@ import { Picture, Plus, TrashBin } from "@gravity-ui/icons"
 import { Button, toast } from "@heroui/react"
 import { useRef, useState } from "react"
 
+import { compressImage } from "@/lib/compressImage"
+
 const ALLOWED = new Set(["image/jpeg", "image/png"])
 const ACCEPT = ".jpg,.jpeg,.png,image/jpeg,image/png"
 const MAX_BYTES = 5 * 1024 * 1024
@@ -29,6 +31,7 @@ export function GalleryManager({
 }: GalleryManagerProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState(false)
+  const [status, setStatus] = useState("")
   const full = items.length >= limit
   const working = busy || pending
 
@@ -56,8 +59,12 @@ export function GalleryManager({
       return
     }
     setPending(true)
+    setStatus("Optimizando…")
     try {
-      await onUpload(file)
+      const optimized = await compressImage(file)
+      setStatus("Subiendo…")
+      await onUpload(optimized)
+      toast.success("Foto subida")
     } catch (reason) {
       toast.danger("No se pudo subir", {
         description: reason instanceof Error ? reason.message : "Intenta de nuevo.",
@@ -65,6 +72,7 @@ export function GalleryManager({
       })
     } finally {
       setPending(false)
+      setStatus("")
       if (inputRef.current) inputRef.current.value = ""
     }
   }
@@ -74,6 +82,7 @@ export function GalleryManager({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-medium tabular-nums text-zinc-200">
           {items.length} / {limit} imágenes
+          {status ? <span className="ml-2 text-accent">{status}</span> : null}
         </p>
         <div className="flex items-center gap-2">
           <input
@@ -86,10 +95,11 @@ export function GalleryManager({
           <Button
             variant="secondary"
             isDisabled={full || working}
+            isPending={working}
             onPress={() => inputRef.current?.click()}
           >
             <Plus width={16} height={16} />
-            Agregar foto
+            {working ? status || "Subiendo…" : "Agregar foto"}
           </Button>
         </div>
       </div>
@@ -98,7 +108,7 @@ export function GalleryManager({
           <span className="grid size-10 place-items-center rounded-xl bg-zinc-900 text-zinc-300">
             <Picture width={18} height={18} />
           </span>
-          JPG o PNG, máximo 5 MB. Hasta {limit} fotos.
+          JPG o PNG, máximo 5 MB. Hasta {limit} fotos. Se optimizan al subir.
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
@@ -111,6 +121,7 @@ export function GalleryManager({
                 alt={`Foto ${index + 1}`}
                 src={item.url}
                 className="aspect-square w-full object-cover"
+                loading="lazy"
               />
               <button
                 type="button"
@@ -132,6 +143,7 @@ export function GalleryManager({
                     }
                   })()
                 }}
+                aria-label="Eliminar foto"
               >
                 <TrashBin width={16} height={16} />
               </button>

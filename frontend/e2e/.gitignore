@@ -1,0 +1,3 @@
+fixtures/*.png
+.run-state.json
+.env.e2e

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import CurrentActiveTenant, SessionDep, require_active_plan
 from app.models import Tenant
+from app.services.menu_photos import delete_upload, save_tenant_logo
 from app.services.onboarding_service import update_business_profile
 from app.services.provider_types import normalize_provider_types
 
@@ -19,6 +20,9 @@ class BusinessProfile(BaseModel):
     slug: str
     logo_url: str | None
     address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     whatsapp_phone: str
     contact_phone: str
     min_guests: int
@@ -37,6 +41,9 @@ class BusinessProfile(BaseModel):
 
 class BusinessProfileUpdate(BaseModel):
     address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     whatsapp_phone: str
     contact_phone: str
     min_guests: int = Field(ge=1)
@@ -60,6 +67,9 @@ def _profile(tenant: Tenant) -> BusinessProfile:
         slug=tenant.slug,
         logo_url=tenant.logo_url,
         address=tenant.address,
+        latitude=tenant.latitude,
+        longitude=tenant.longitude,
+        place_id=tenant.place_id,
         whatsapp_phone=tenant.whatsapp_phone,
         contact_phone=tenant.contact_phone,
         min_guests=tenant.min_guests,
@@ -97,6 +107,9 @@ async def patch_profile(
         session,
         tenant,
         address=body.address,
+        latitude=body.latitude,
+        longitude=body.longitude,
+        place_id=body.place_id,
         whatsapp_phone=body.whatsapp_phone,
         contact_phone=body.contact_phone,
         min_guests=body.min_guests,
@@ -113,3 +126,20 @@ async def patch_profile(
         category_tags=body.category_tags,
     )
     return _profile(saved)
+
+
+@router.post("/profile/logo", response_model=BusinessProfile)
+async def upload_profile_logo(
+    tenant: CurrentActiveTenant,
+    session: SessionDep,
+    logo: UploadFile = File(),
+) -> BusinessProfile:
+    previous = tenant.logo_url
+    logo_url = await save_tenant_logo(tenant.id, logo)
+    tenant.logo_url = logo_url
+    session.add(tenant)
+    await session.commit()
+    await session.refresh(tenant)
+    if previous and previous != logo_url and previous.startswith("/uploads/logos/"):
+        delete_upload(previous)
+    return _profile(tenant)

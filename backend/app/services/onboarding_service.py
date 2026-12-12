@@ -110,6 +110,9 @@ async def complete_onboarding(
     provider_types: list[str] | None = None,
     requires_recipes: bool | None = None,
     security_deposit_amount: Decimal = Decimal("0.00"),
+    latitude: float | None = None,
+    longitude: float | None = None,
+    place_id: str | None = None,
     tasks: BackgroundTasks | None = None,
 ) -> str:
     name = business_name.strip()
@@ -186,6 +189,9 @@ async def complete_onboarding(
     tenant.slug = slug
     tenant.rfc = cleaned_rfc
     tenant.address = cleaned_address
+    tenant.latitude = latitude
+    tenant.longitude = longitude
+    tenant.place_id = (place_id or "").strip() or None
     tenant.logo_url = logo_url
     tenant.whatsapp_phone = whatsapp
     tenant.contact_phone = contact
@@ -277,6 +283,9 @@ async def update_business_profile(
     requires_recipes: bool = True,
     security_deposit_amount: float = 0,
     category_tags: list[str] | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    place_id: str | None = None,
 ) -> Tenant:
     """Update the operational profile without reopening the trial."""
     cleaned_address = address.strip()
@@ -311,6 +320,9 @@ async def update_business_profile(
     if conflict:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict)
     tenant.address = cleaned_address
+    tenant.latitude = latitude
+    tenant.longitude = longitude
+    tenant.place_id = (place_id or "").strip() or None
     tenant.whatsapp_phone = whatsapp
     tenant.contact_phone = contact
     selected_provider_types = normalize_provider_types(provider_types)

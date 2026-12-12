@@ -67,7 +67,7 @@ async def onboarding_state(request: Request, session: SessionDep) -> Response:
     slug, error = await preview_slug(session, resolved, resolved.business_name)
     base = settings.IBISTRO_PUBLIC_BASE_URL.rstrip("/")
     selected_provider_types = normalize_provider_types(resolved.provider_types)
-    categories = await load_categories(session, selected_provider_types)
+    categories = await load_categories(session)
     return JSONResponse(
         {
             "business_name": resolved.business_name,
@@ -86,6 +86,13 @@ async def onboarding_state(request: Request, session: SessionDep) -> Response:
             "requires_recipes": resolved.requires_recipes,
             "security_deposit_amount": float(resolved.security_deposit_amount),
             "categories": [category.name for category in categories],
+            "category_options": [
+                {
+                    "name": category.name,
+                    "provider_types": list(category.provider_types or []),
+                }
+                for category in categories
+            ],
             "selected_categories": list(resolved.category_tags),
             "days": [{"id": day, "label": label} for day, label in day_labels()],
             "public_base_url": base,
@@ -131,6 +138,9 @@ async def onboarding_complete(
     business_name: str = Form(""),
     rfc: str = Form(""),
     address: str = Form(""),
+    latitude: str = Form(""),
+    longitude: str = Form(""),
+    place_id: str = Form(""),
     min_guests: str = Form("20"),
     max_guests: str = Form("300"),
     whatsapp_phone: str = Form(""),
@@ -181,6 +191,9 @@ async def onboarding_complete(
             business_name=business_name,
             rfc=rfc,
             address=address,
+            latitude=float(latitude) if latitude.strip() else None,
+            longitude=float(longitude) if longitude.strip() else None,
+            place_id=place_id.strip() or None,
             categories=categories,
             min_guests=min_guests_value,
             max_guests=max_guests_value,

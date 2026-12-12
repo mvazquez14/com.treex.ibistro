@@ -22,6 +22,7 @@ export function DataTableCard<T extends { id: string }>({
   searchText,
   createTo,
   createLabel,
+  onCreate,
   extra,
   boxed = true,
   frameClassName,
@@ -34,6 +35,7 @@ export function DataTableCard<T extends { id: string }>({
   searchText: (row: T) => string
   createTo?: string
   createLabel?: string
+  onCreate?: () => void
   extra?: ReactNode
   boxed?: boolean
   frameClassName?: string
@@ -82,10 +84,16 @@ export function DataTableCard<T extends { id: string }>({
           <h1 className="text-5xl font-bold leading-none text-white">{title}</h1>
           {description ? <p className="mt-1 max-w-2xl text-base text-zinc-400">{description}</p> : null}
         </div>
-        {createTo && createLabel ? (
-          <Button to={createTo} color="primary" className="rounded-full bg-accent px-6 font-semibold text-accent-foreground" startContent={<Plus width={16} height={16} />}>
-            {createLabel}
-          </Button>
+        {createLabel && (createTo || onCreate) ? (
+          createTo ? (
+            <Button to={createTo} color="primary" className="rounded-full bg-accent px-6 font-semibold text-accent-foreground" startContent={<Plus width={16} height={16} />}>
+              {createLabel}
+            </Button>
+          ) : (
+            <Button color="primary" className="rounded-full bg-accent px-6 font-semibold text-accent-foreground" startContent={<Plus width={16} height={16} />} onPress={onCreate}>
+              {createLabel}
+            </Button>
+          )
         ) : null}
       </div>
       <div className="rounded-2xl border border-zinc-800/80 bg-background-secondary p-4 sm:p-6">

@@ -90,6 +90,7 @@ class Settings(BaseSettings):
     VITE_DEV_SERVER: str = ""
     ORION_SERVICE_TOKEN: str = ""
     IMPERSONATION_COOKIE_NAME: str = "ibistro_impersonation"
+    GOOGLE_MAPS_API_KEY: str = ""
 
     def _check_default_secret(self, var_name: str, value: str | None) -> None:
         if value == "changethis":

@@ -6,7 +6,6 @@ import {
   CheckboxGroup,
   Description,
   Input,
-  InputGroup,
   Label,
   NumberField,
   Switch,
@@ -14,10 +13,12 @@ import {
   TextField,
   TimeField,
 } from "@heroui/react"
-import { Comment as MessageCircle, Link as Link2, Smartphone as Phone } from "@gravity-ui/icons"
+import { Link as Link2 } from "@gravity-ui/icons"
 import { useEffect, useMemo, useState } from "react"
 
 import type { ProviderType } from "@/api"
+import { PhoneField } from "@/components/PhoneField"
+import { AddressMapPicker } from "@/components/maps/AddressMapPicker"
 import { LogoDropZone } from "@/pages/onboarding-dropzone"
 import { Select, SelectItem } from "@/ui/controls"
 
@@ -47,6 +48,7 @@ type WizardState = {
   requires_recipes: boolean
   security_deposit_amount: number
   categories: string[]
+  category_options?: { name: string; provider_types: string[] }[]
   selected_categories: string[]
   days: Array<{ id: number; label: string }>
   public_base_url: string
@@ -79,17 +81,6 @@ const CAPACITY_PROVIDER_TYPES = new Set<ProviderType>([
   "bar_mixology",
 ])
 const RECIPE_PROVIDER_TYPES = new Set<ProviderType>(["catering", "restaurant"])
-const CATEGORY_BY_PROVIDER: Record<ProviderType, string[]> = {
-  catering: ["BBQ", "Italiana", "Mariscos", "Mexicana", "Postres", "Sushi", "Taquiza"],
-  restaurant: ["BBQ", "Italiana", "Mariscos", "Mexicana", "Postres", "Sushi", "Taquiza"],
-  event_venue: ["Terraza al aire libre", "Salón cerrado", "Jardín de eventos", "Hacienda / Quinta", "Rooftop"],
-  decoration: ["Decoración temática", "Ambientación de bodas", "Backdrops y arcos", "Mesa de dulces / postres", "Globoflexia"],
-  furniture_rental: ["Sillas y mesas", "Salas lounge", "Periqueras", "Carpas y toldos", "Mantelería y loza"],
-  audio_lighting: ["Audio e iluminación", "DJ en vivo", "Iluminación arquitectónica", "Pantallas LED / Pista iluminada"],
-  floral_design: ["Arreglos florales", "Centros de mesa", "Ramos y boutonnieres", "Instalaciones florales"],
-  bar_mixology: ["Barra libre nacional/internacional", "Mixología de autor", "Barra de café / carajillos", "Barras sin alcohol"],
-  photo_video: ["Fotografía de evento", "Video cinematográfico", "Cabina fotográfica / 360°", "Dron"],
-}
 const PROVIDER_LABEL: Record<ProviderType, string> = {
   catering: "Catering y Banquetes",
   restaurant: "Restaurantes y Dark Kitchens",
@@ -119,11 +110,17 @@ export function OnboardingWizard() {
   const [name, setName] = useState("")
   const [rfc, setRfc] = useState("")
   const [address, setAddress] = useState("")
+  const [latitude, setLatitude] = useState<number | null>(null)
+  const [longitude, setLongitude] = useState<number | null>(null)
+  const [placeId, setPlaceId] = useState<string | null>(null)
   const [logo, setLogo] = useState<File | null>(null)
   const [slug, setSlug] = useState("")
   const [slugError, setSlugError] = useState("")
   const [baseUrl, setBaseUrl] = useState("")
   const [categories, setCategories] = useState<string[]>([])
+  const [categoryOptions, setCategoryOptions] = useState<
+    { name: string; provider_types: string[] }[]
+  >([])
   const [selected, setSelected] = useState<string[]>([])
   const [minGuests, setMinGuests] = useState(20)
   const [maxGuests, setMaxGuests] = useState(300)
@@ -141,12 +138,14 @@ export function OnboardingWizard() {
   const hasRecipes = providerTypes.some((value) => RECIPE_PROVIDER_TYPES.has(value))
   const hasCapacity = providerTypes.some((value) => CAPACITY_PROVIDER_TYPES.has(value))
   const availableCategories = useMemo(() => {
-    const names = new Set<string>()
-    for (const item of providerTypes) {
-      for (const category of CATEGORY_BY_PROVIDER[item] ?? []) names.add(category)
+    const giros = new Set(providerTypes)
+    if (categoryOptions.length > 0) {
+      return categoryOptions
+        .filter((item) => (item.provider_types ?? []).some((code) => giros.has(code as ProviderType)))
+        .map((item) => item.name)
     }
-    return Array.from(names)
-  }, [providerTypes])
+    return categories
+  }, [providerTypes, categoryOptions, categories])
 
   useEffect(() => {
     void fetch("/onboarding/state", { credentials: "include" })
@@ -167,6 +166,7 @@ export function OnboardingWizard() {
         setSlugError(payload.slug_error)
         setBaseUrl(payload.public_base_url)
         setCategories(payload.categories)
+        setCategoryOptions(payload.category_options ?? [])
         setSelected(payload.selected_categories)
         setMinGuests(payload.min_guests)
         setMaxGuests(payload.max_guests)
@@ -185,8 +185,18 @@ export function OnboardingWizard() {
           ...(payload.accepts_cash ? ["cash"] : []),
           ...(payload.accepts_transfer ? ["transfer"] : []),
         ])
+        const fallbackDays = [
+          { id: 0, label: "Lunes" },
+          { id: 1, label: "Martes" },
+          { id: 2, label: "Miércoles" },
+          { id: 3, label: "Jueves" },
+          { id: 4, label: "Viernes" },
+          { id: 5, label: "Sábado" },
+          { id: 6, label: "Domingo" },
+        ]
+        const sourceDays = Array.isArray(payload.days) && payload.days.length > 0 ? payload.days : fallbackDays
         setDays(
-          payload.days.map((day) => ({
+          sourceDays.map((day) => ({
             ...day,
             active: false,
             start: "10:00",
@@ -248,6 +258,9 @@ export function OnboardingWizard() {
     body.set("business_name", name)
     body.set("rfc", rfc)
     body.set("address", address)
+    if (latitude != null) body.set("latitude", String(latitude))
+    if (longitude != null) body.set("longitude", String(longitude))
+    if (placeId) body.set("place_id", placeId)
     body.set("min_guests", String(hasCapacity ? minGuests : 1))
     body.set("max_guests", String(hasCapacity ? maxGuests : 1000))
     body.set("whatsapp_phone", whatsapp)
@@ -339,10 +352,22 @@ export function OnboardingWizard() {
               <Label>RFC</Label>
               <Input {...field} placeholder="XAXX010101000" />
             </TextField>
-            <TextField {...field} value={address} onChange={setAddress}>
-              <Label>Dirección</Label>
-              <TextArea {...field} rows={2} />
-            </TextField>
+            <AddressMapPicker
+              label="Dirección"
+              multiline
+              value={{
+                address,
+                latitude,
+                longitude,
+                place_id: placeId,
+              }}
+              onChange={(next) => {
+                setAddress(next.address)
+                setLatitude(next.latitude)
+                setLongitude(next.longitude)
+                setPlaceId(next.place_id)
+              }}
+            />
             <LogoDropZone file={logo} onFile={setLogo} />
           </Card.Content>
         </Card>
@@ -452,23 +477,14 @@ export function OnboardingWizard() {
                 </NumberField>
               </div>
               ) : null}
-              <TextField
-                {...field}
-                type="tel"
+              <PhoneField
+                label="WhatsApp"
                 value={whatsapp}
                 onChange={(value) => {
                   setWhatsapp(value)
                   if (samePhone) setContact(value)
                 }}
-              >
-                <Label>WhatsApp</Label>
-                <InputGroup {...field}>
-                  <InputGroup.Prefix>
-                    <MessageCircle className="size-4" />
-                  </InputGroup.Prefix>
-                  <InputGroup.Input placeholder="+523312345678" />
-                </InputGroup>
-              </TextField>
+              />
               <Checkbox
                 variant="secondary"
                 isSelected={samePhone}
@@ -484,15 +500,12 @@ export function OnboardingWizard() {
                   Usar el mismo número de WhatsApp
                 </Checkbox.Content>
               </Checkbox>
-              <TextField {...field} type="tel" value={contact} onChange={setContact} isDisabled={samePhone}>
-                <Label>Teléfono de contacto</Label>
-                <InputGroup {...field}>
-                  <InputGroup.Prefix>
-                    <Phone className="size-4" />
-                  </InputGroup.Prefix>
-                  <InputGroup.Input placeholder="+523312345678" />
-                </InputGroup>
-              </TextField>
+              <PhoneField
+                label="Teléfono de contacto"
+                value={contact}
+                onChange={setContact}
+                isDisabled={samePhone}
+              />
               <Switch isSelected={prices} onChange={setPrices}>
                 <Switch.Content>
                   <Switch.Control>

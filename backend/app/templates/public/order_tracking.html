@@ -1,7 +1,15 @@
 {% extends "public/layout.html" %}
 {% block title %}Pedido {{ order.order_number }} · {{ page.business_name }}{% endblock %}
+{% block head %}
+<meta name="theme-color" content="#060604">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ page.business_name }}">
+<link rel="manifest" href="/c/{{ page.slug }}/manifest.webmanifest">
+<link rel="apple-touch-icon" href="{{ page.logo_url or '/static/pwa/apple-touch-icon.png' }}">
+{% endblock %}
 {% block content %}
-<article class="mx-auto max-w-xl space-y-6" x-data="orderTrack({ token: {{ order.public_token | tojson }}, status: {{ order.status.value | tojson }}, paymentMethod: {{ order.payment_method.value | tojson }}, receiptUrl: {{ (order.receipt_file_url or '') | tojson }} })">
+<article class="mx-auto max-w-xl space-y-6" x-data="orderTrack({ token: {{ public_token | tojson }}, status: {{ status_value | tojson }}, paymentMethod: {{ payment_method_value | tojson }}, receiptUrl: {{ (order.receipt_file_url or '') | tojson }} })">
   <header class="card rounded-2xl border border-zinc-800/80 p-6 text-center">
     {% if page.logo_url %}
     <img class="mx-auto mb-3 h-16 w-16 rounded-xl object-cover" src="{{ page.logo_url }}" alt="{{ page.business_name }}">
@@ -44,8 +52,10 @@
     {% endif %}
     <div class="flex justify-between font-semibold text-white"><span>Total</span><span class="tabular-nums text-[#FACC15]">{{ order.total_amount }}</span></div>
     <p class="text-sm text-zinc-400">
-      {% if order.fulfillment_type.value == 'delivery' %}
+      {% if fulfillment_value == 'delivery' %}
       Entrega a domicilio{% if order.delivery_address %}: {{ order.delivery_address }}{% endif %}
+      {% elif fulfillment_value == 'dine_in' %}
+      Consumo en sucursal
       {% else %}
       Recoger en sucursal
       {% endif %}
@@ -71,10 +81,10 @@
 </article>
 <script>
   function orderTrack(config) {
-    const order = ["new", "accepted", "preparing", "ready", "out_for_delivery", "delivered"]
+    const order = ["new", "preparing", "ready", "out_for_delivery", "delivered"]
     const labels = {
       new: "Recibido",
-      accepted: "Aceptado",
+      accepted: "En preparación",
       preparing: "En preparación",
       ready: "Listo",
       out_for_delivery: "En camino",
@@ -83,14 +93,15 @@
     }
     return {
       token: config.token,
-      status: config.status,
+      status: config.status === "accepted" ? "preparing" : config.status,
       paymentMethod: config.paymentMethod,
       receiptUrl: config.receiptUrl || "",
       error: "",
       get label() { return labels[this.status] || this.status },
       isReached(code) {
         if (this.status === "cancelled") return false
-        return order.indexOf(this.status) >= order.indexOf(code)
+        const current = this.status === "accepted" ? "preparing" : this.status
+        return order.indexOf(current) >= order.indexOf(code)
       },
       async refresh() {
         try {

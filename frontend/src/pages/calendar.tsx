@@ -16,6 +16,28 @@ type Reservation = {
   operation_status: string
   balance: string
 }
+type ScheduledOrder = {
+  id: string
+  order_number: string
+  customer_name: string
+  fulfillment_type: string
+  scheduled_for: string
+  status: string
+  total_amount: string
+}
+type CalendarEntry = {
+  id: string
+  kind: "reservation" | "order"
+  customer_name: string
+  event_date: string
+  start_time: string
+  end_time: string
+  guest_count: number
+  operation_label: string
+  operation_status: string
+  balance: string
+  href?: string
+}
 type Occupancy = { event_date: string; events: number; capacity: number }
 type View = "month" | "week" | "agenda"
 
@@ -24,6 +46,7 @@ const TYPES = [
   { status: "IN_PREP", label: "En preparación", color: "#F59E0B" },
   { status: "COMPLETED", label: "Cerrada", color: "#10B981" },
   { status: "CANCELLED", label: "Cancelada", color: "#F43F5E" },
+  { status: "SCHEDULED_ORDER", label: "Pedido programado", color: "#FACC15" },
 ]
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
@@ -57,25 +80,78 @@ function colorFor(status: string): string {
   return TYPES.find((item) => item.status === status)?.color ?? "#A1A1AA"
 }
 
+function modalityLabel(type: string): string {
+  if (type === "delivery") return "Delivery"
+  if (type === "dine_in") return "En sucursal"
+  return "Pickup"
+}
+
 export function CalendarPage() {
   const reservations = useQuery({
     queryKey: ["reservations"],
-    queryFn: () => api<{ reservations: Reservation[] }>("/reservations"),
+    queryFn: () => api<{ reservations: Reservation[] }>("/reservations").catch(() => ({ reservations: [] })),
+  })
+  const scheduledOrders = useQuery({
+    queryKey: ["restaurant-orders-scheduled"],
+    queryFn: () =>
+      api<ScheduledOrder[]>("/restaurant-orders?scheduled_only=true").catch(() => []),
   })
   const reports = useQuery({
     queryKey: ["reports"],
-    queryFn: () => api<{ occupancy: Occupancy[] }>("/reports"),
+    queryFn: () => api<{ occupancy: Occupancy[] }>("/reports").catch(() => ({ occupancy: [] })),
   })
   const today = useMemo(() => new Date(), [])
   const [anchor, setAnchor] = useState(() => new Date())
   const [selected, setSelected] = useState(() => iso(new Date()))
   const [view, setView] = useState<View>("month")
   const [enabled, setEnabled] = useState(() => new Set(TYPES.map((item) => item.status)))
-  const rows = reservations.data?.reservations ?? []
+  const entries = useMemo(() => {
+    const reservationRows: CalendarEntry[] = (reservations.data?.reservations ?? []).map(
+      (row) => ({
+        id: row.id,
+        kind: "reservation",
+        customer_name: row.customer_name,
+        event_date: row.event_date,
+        start_time: row.start_time,
+        end_time: row.end_time,
+        guest_count: row.guest_count,
+        operation_label: row.operation_label,
+        operation_status: row.operation_status,
+        balance: row.balance,
+        href: `/reservations/${row.id}`,
+      }),
+    )
+    const orderRows: CalendarEntry[] = (scheduledOrders.data ?? [])
+      .filter((row) => row.scheduled_for)
+      .map((row) => {
+        const when = new Date(row.scheduled_for)
+        const time = when.toLocaleTimeString("es-MX", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })
+        return {
+          id: row.id,
+          kind: "order" as const,
+          customer_name: `Pedido Programado #${row.order_number}`,
+          event_date: iso(when),
+          start_time: time,
+          end_time: "",
+          guest_count: 0,
+          operation_label: modalityLabel(row.fulfillment_type),
+          operation_status: "SCHEDULED_ORDER",
+          balance: row.total_amount,
+          href: "/orders",
+        }
+      })
+    return [...reservationRows, ...orderRows]
+  }, [reservations.data, scheduledOrders.data])
   const known = new Set(TYPES.map((item) => item.status))
-  const visible = rows.filter((row) => !known.has(row.operation_status) || enabled.has(row.operation_status))
+  const visible = entries.filter(
+    (row) => !known.has(row.operation_status) || enabled.has(row.operation_status),
+  )
   const byDate = useMemo(() => {
-    const map = new Map<string, Reservation[]>()
+    const map = new Map<string, CalendarEntry[]>()
     for (const row of visible) {
       const key = row.event_date.slice(0, 10)
       map.set(key, [...(map.get(key) ?? []), row])
@@ -157,15 +233,19 @@ export function CalendarPage() {
               ) : (
                 upcoming.map((row) => (
                   <Link
-                    key={row.id}
-                    to={"/reservations/$reservationId" as never}
-                    params={{ reservationId: row.id } as never}
+                    key={`${row.kind}-${row.id}`}
+                    to={(row.kind === "order" ? "/orders" : "/reservations/$reservationId") as never}
+                    params={row.kind === "order" ? ({} as never) : ({ reservationId: row.id } as never)}
                     className="block rounded-xl border border-zinc-800 bg-zinc-800/40 px-3 py-3"
                     style={{ borderLeftWidth: 4, borderLeftColor: colorFor(row.operation_status) }}
                   >
                     <span className="block text-base font-semibold text-white">{row.customer_name}</span>
                     <span className="mt-1 block text-sm text-zinc-400">
-                      {row.event_date.slice(0, 10)} · {row.start_time}{row.end_time ? `–${row.end_time}` : ""} · {row.guest_count} invitados
+                      {row.event_date.slice(0, 10)} · {row.start_time}
+                      {row.end_time ? `–${row.end_time}` : ""}
+                      {row.kind === "order"
+                        ? ` · ${row.operation_label}`
+                        : ` · ${row.guest_count} invitados`}
                     </span>
                   </Link>
                 ))
@@ -241,7 +321,7 @@ function MiniMonth({
   anchor: Date
   selected: string
   today: string
-  marked: Map<string, Reservation[]>
+  marked: Map<string, CalendarEntry[]>
   overloaded: Set<string>
   onSelect: (day: Date) => void
 }) {
@@ -293,7 +373,7 @@ function MonthGrid({
   anchor: Date
   selected: string
   today: string
-  byDate: Map<string, Reservation[]>
+  byDate: Map<string, CalendarEntry[]>
   overloaded: Set<string>
   compact: boolean
   onSelect: (day: Date) => void
@@ -327,8 +407,21 @@ function MonthGrid({
               </span>
               <span className="mt-2 block space-y-1">
                 {events.slice(0, compact ? 2 : 4).map((row) => (
-                  <span key={row.id} className="block truncate rounded-md px-1.5 py-1 text-sm text-white" style={{ background: `${colorFor(row.operation_status)}33` }}>
-                    {row.start_time ? `${row.start_time} ` : ""}{row.customer_name}
+                  <span
+                    key={`${row.kind}-${row.id}`}
+                    className={`block truncate rounded-md px-1.5 py-1 text-sm ${
+                      row.kind === "order" ? "font-semibold text-accent-foreground" : "text-white"
+                    }`}
+                    style={{
+                      background:
+                        row.kind === "order"
+                          ? "#FACC15"
+                          : `${colorFor(row.operation_status)}33`,
+                      color: row.kind === "order" ? "#060604" : undefined,
+                    }}
+                  >
+                    {row.start_time ? `${row.start_time} ` : ""}
+                    {row.kind === "order" ? row.customer_name : row.customer_name}
                   </span>
                 ))}
                 {events.length > (compact ? 2 : 4) ? <span className="block text-sm text-zinc-400">+{events.length - (compact ? 2 : 4)}</span> : null}
@@ -341,7 +434,7 @@ function MonthGrid({
   )
 }
 
-function Agenda({ rows, overloaded }: { rows: Reservation[]; overloaded: Set<string> }) {
+function Agenda({ rows, overloaded }: { rows: CalendarEntry[]; overloaded: Set<string> }) {
   const ordered = [...rows].sort((left, right) => left.event_date.localeCompare(right.event_date))
   if (ordered.length === 0) return <p className="py-10 text-base text-zinc-400">No hay eventos en este mes con los filtros activos.</p>
   return (
@@ -350,16 +443,20 @@ function Agenda({ rows, overloaded }: { rows: Reservation[]; overloaded: Set<str
         const key = row.event_date.slice(0, 10)
         return (
           <Link
-            key={row.id}
-            to={"/reservations/$reservationId" as never}
-            params={{ reservationId: row.id } as never}
+            key={`${row.kind}-${row.id}`}
+            to={(row.kind === "order" ? "/orders" : "/reservations/$reservationId") as never}
+            params={row.kind === "order" ? ({} as never) : ({ reservationId: row.id } as never)}
             className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-800/40 px-4 py-4"
             style={{ borderLeftWidth: 4, borderLeftColor: colorFor(row.operation_status) }}
           >
             <span>
               <span className="block text-base font-semibold text-white">{row.customer_name}</span>
               <span className="mt-1 block text-sm text-zinc-400">
-                {key} · {row.start_time}{row.end_time ? `–${row.end_time}` : ""} · {row.guest_count} invitados · {row.operation_label}
+                {key} · {row.start_time}
+                {row.end_time ? `–${row.end_time}` : ""} ·{" "}
+                {row.kind === "order"
+                  ? row.operation_label
+                  : `${row.guest_count} invitados · ${row.operation_label}`}
               </span>
             </span>
             <span className="text-right">

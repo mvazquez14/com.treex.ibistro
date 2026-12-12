@@ -204,7 +204,7 @@ function packageGallery(row?: Package | null): string[] {
   if (row.gallery_images?.length) return row.gallery_images
   return row.photo_url ? [row.photo_url] : []
 }
-type Category = { id: string; name: string }
+type Category = { id: string; name: string; provider_types?: string[] }
 
 export function PackageList() {
   const query = useQuery({ queryKey: ["packages"], queryFn: () => api<Package[]>("/menu/packages") })
@@ -326,6 +326,10 @@ export function PackageEditor({ packageId }: { packageId: string }) {
     queryKey: ["business-profile-lite"],
     queryFn: () => api<{ requires_recipes: boolean; provider_types: string[] }>("/operations/profile"),
   })
+  const tenantGiros = new Set(profile.data?.provider_types ?? ["catering"])
+  const filteredCategories = (categories.data ?? []).filter((item) =>
+    (item.provider_types ?? []).some((code) => tenantGiros.has(code)),
+  )
   const row = current.data
   const [name, setName] = useState("")
   const [categoryId, setCategoryId] = useState("")
@@ -484,12 +488,17 @@ export function PackageEditor({ packageId }: { packageId: string }) {
             selectedKeys={categoryId ? [categoryId] : []}
             onChange={(event) => setCategoryId(event.target.value)}
           >
-            {(categories.data ?? []).map((item) => (
+            {filteredCategories.map((item) => (
               <SelectItem id={item.id} key={item.id}>
                 {item.name}
               </SelectItem>
             ))}
           </Select>
+          {categoryId && !filteredCategories.some((item) => item.id === categoryId) ? (
+            <p className="mt-2 text-sm text-warning">
+              La categoría actual no corresponde a tus giros. Elige otra antes de guardar.
+            </p>
+          ) : null}
         </FormRow>
         <FormRow label="Descripción">
           <Textarea hideLabel label="Descripción comercial" value={description} onValueChange={setDescription} />

@@ -9,9 +9,13 @@ import { useEffect, useState } from "react"
 
 import { api, money, patchBody, type ProviderType } from "@/api"
 import { GalleryManager, type GalleryItem } from "@/components/GalleryManager"
+import { PhoneField } from "@/components/PhoneField"
+import { AddressMapPicker, MiniMapPin } from "@/components/maps/AddressMapPicker"
 import { EditorLayout } from "@/components/master/EditorLayout"
 import { DataTableCard as MasterTable, SettingsActions as FormActions, SettingsField as FormRow, SettingsSection as FormSection, SettingsSectionForm as SettingsShell } from "@/components/ui-kit"
 import { RowActions } from "@/components/master/RowActions"
+import { LogoDropZone } from "@/pages/onboarding-dropzone"
+import { compressImage } from "@/lib/compressImage"
 
 type StorePhoto = {
   id: string
@@ -76,6 +80,9 @@ type Quote = {
   end_time: string
   can_rebook: boolean
   venue_address: string
+  latitude?: number | null
+  longitude?: number | null
+  place_id?: string | null
   variant_summary?: string
   package_id?: string
   slot_id?: string
@@ -176,6 +183,9 @@ type Reservation = {
   customer_name: string
   customer_phone: string
   venue_address: string
+  latitude?: number | null
+  longitude?: number | null
+  place_id?: string | null
   event_date: string
   slot_label: string
   start_time: string
@@ -417,6 +427,9 @@ function QuoteDetailDialog({ quoteId, onClose }: { quoteId: string | null; onClo
                 <p>{row?.whatsapp_phone || row?.phone}</p>
                 {row?.email ? <p>{row.email}</p> : null}
                 <p>{row?.venue_address}</p>
+                {row?.latitude != null && row?.longitude != null ? (
+                  <MiniMapPin latitude={row.latitude} longitude={row.longitude} className="pt-2" />
+                ) : null}
                 <p>{row?.guest_count} invitados</p>
               </section>
               <section className="space-y-1 text-base text-zinc-200">
@@ -694,6 +707,9 @@ export function ReservationList() {
                 <p>{item?.customer_phone}</p>
                 {item?.email ? <p>{item.email}</p> : null}
                 <p>{item?.venue_address}</p>
+                {item?.latitude != null && item?.longitude != null ? (
+                  <MiniMapPin latitude={item.latitude} longitude={item.longitude} className="pt-2" />
+                ) : null}
                 <p>{item?.guest_count} invitados</p>
               </section>
               <section className="space-y-1 text-base text-zinc-200">
@@ -1052,6 +1068,9 @@ export function PosPage() {
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [venue, setVenue] = useState("")
+  const [venueLat, setVenueLat] = useState<number | null>(null)
+  const [venueLng, setVenueLng] = useState<number | null>(null)
+  const [venuePlaceId, setVenuePlaceId] = useState<string | null>(null)
   const [notes, setNotes] = useState("")
   const [createdId, setCreatedId] = useState("")
   const openings = useQuery({
@@ -1118,6 +1137,9 @@ export function PosPage() {
           whatsapp_phone: phone,
           email: email.trim() || null,
           venue_address: venue,
+          latitude: venueLat,
+          longitude: venueLng,
+          place_id: venuePlaceId,
           special_requests: notes.trim() || null,
           selected_options: selectedOptions,
           extras: extraLines,
@@ -1263,7 +1285,21 @@ export function PosPage() {
                 <Input label="Nombre completo" value={fullName} onValueChange={setFullName} />
                 <Input label="WhatsApp / Teléfono" value={phone} onValueChange={setPhone} placeholder="+523312345678" />
                 <Input label="Correo electrónico" value={email} onValueChange={setEmail} />
-                <Input label="Dirección o colonia del evento" value={venue} onValueChange={setVenue} />
+                <AddressMapPicker
+                  label="Dirección o colonia del evento"
+                  value={{
+                    address: venue,
+                    latitude: venueLat,
+                    longitude: venueLng,
+                    place_id: venuePlaceId,
+                  }}
+                  onChange={(next) => {
+                    setVenue(next.address)
+                    setVenueLat(next.latitude)
+                    setVenueLng(next.longitude)
+                    setVenuePlaceId(next.place_id)
+                  }}
+                />
                 <Textarea label="Notas adicionales" value={notes} onValueChange={setNotes} />
                 <div className="flex flex-wrap gap-2">
                   <Button variant="bordered" onPress={() => setStep(3)}>Atrás</Button>
@@ -1336,6 +1372,9 @@ type BusinessProfile = {
   slug: string
   logo_url: string | null
   address: string
+  latitude?: number | null
+  longitude?: number | null
+  place_id?: string | null
   whatsapp_phone: string
   contact_phone: string
   min_guests: number
@@ -1370,16 +1409,12 @@ const CAPACITY_PROVIDER_TYPES = new Set<ProviderType>([
   "bar_mixology",
 ])
 const RECIPE_PROVIDER_TYPES = new Set<ProviderType>(["catering", "restaurant"])
-const CATEGORY_BY_PROVIDER: Record<ProviderType, string[]> = {
-  catering: ["BBQ", "Italiana", "Mariscos", "Mexicana", "Postres", "Sushi", "Taquiza"],
-  restaurant: ["BBQ", "Italiana", "Mariscos", "Mexicana", "Postres", "Sushi", "Taquiza"],
-  event_venue: ["Terraza al aire libre", "Salón cerrado", "Jardín de eventos", "Hacienda / Quinta", "Rooftop"],
-  decoration: ["Decoración temática", "Ambientación de bodas", "Backdrops y arcos", "Mesa de dulces / postres", "Globoflexia"],
-  furniture_rental: ["Sillas y mesas", "Salas lounge", "Periqueras", "Carpas y toldos", "Mantelería y loza"],
-  audio_lighting: ["Audio e iluminación", "DJ en vivo", "Iluminación arquitectónica", "Pantallas LED / Pista iluminada"],
-  floral_design: ["Arreglos florales", "Centros de mesa", "Ramos y boutonnieres", "Instalaciones florales"],
-  bar_mixology: ["Barra libre nacional/internacional", "Mixología de autor", "Barra de café / carajillos", "Barras sin alcohol"],
-  photo_video: ["Fotografía de evento", "Video cinematográfico", "Cabina fotográfica / 360°", "Dron"],
+
+type ServiceCategoryOption = {
+  id: string
+  name: string
+  slug: string
+  provider_types: string[]
 }
 
 type ScheduleSlot = {
@@ -1482,7 +1517,12 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
     queryKey: ["business-profile"],
     queryFn: () => api<BusinessProfile>("/operations/profile"),
   })
+  const categoriesQuery = useQuery({
+    queryKey: ["service-categories"],
+    queryFn: () => api<ServiceCategoryOption[]>("/menu/categories"),
+  })
   const [form, setForm] = useState<BusinessProfile | null>(null)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
   const [tab, setTab] = useState<"general" | "hours">("general")
   const [error, setError] = useState("")
   if (profile.data && form === null) setForm(profile.data)
@@ -1518,15 +1558,33 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
 
   function reset() {
     if (profile.data) setForm({ ...profile.data })
+    setLogoFile(null)
     setError("")
   }
 
   const selectedProviderTypes = form?.provider_types ?? ["catering"]
   const hasRecipes = selectedProviderTypes.some((item) => RECIPE_PROVIDER_TYPES.has(item))
   const hasCapacity = selectedProviderTypes.some((item) => CAPACITY_PROVIDER_TYPES.has(item))
-  const availableCategories = Array.from(
-    new Set(selectedProviderTypes.flatMap((item) => CATEGORY_BY_PROVIDER[item] ?? [])),
-  )
+  const selectedGiros = new Set(selectedProviderTypes)
+  const availableCategories = (categoriesQuery.data ?? [])
+    .filter((item) => (item.provider_types ?? []).some((code) => selectedGiros.has(code as ProviderType)))
+    .map((item) => item.name)
+
+  const uploadLogo = useMutation({
+    mutationFn: async (file: File) => {
+      const optimized = await compressImage(file)
+      const body = new FormData()
+      body.append("logo", optimized)
+      return api<BusinessProfile>("/operations/profile/logo", { method: "POST", body })
+    },
+    onSuccess: async (saved) => {
+      setForm(saved)
+      setLogoFile(null)
+      toast.success("Logo actualizado")
+      await client.invalidateQueries({ queryKey: ["business-profile"] })
+    },
+    onError: (reason: Error) => toast.danger(reason.message),
+  })
 
   const save = useMutation({
     mutationFn: () => {
@@ -1535,6 +1593,9 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
         "/operations/profile",
         patchBody({
           address: form.address,
+          latitude: form.latitude ?? null,
+          longitude: form.longitude ?? null,
+          place_id: form.place_id ?? null,
           whatsapp_phone: form.whatsapp_phone,
           contact_phone: form.contact_phone,
           min_guests: Number(hasCapacity ? form.min_guests : 1),
@@ -1596,9 +1657,22 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
             title="Identidad"
             description="El nombre y el RFC llegan de Nuna. El correo de la cuenta no se edita aquí."
           >
-            {form.logo_url ? (
-              <img alt="Logo del negocio" className="size-20 rounded-2xl object-cover" src={form.logo_url} />
-            ) : null}
+            <FormRow label="Logo del negocio">
+              <div className="space-y-3">
+                <LogoDropZone
+                  presentation="inline"
+                  file={logoFile}
+                  previewUrl={form.logo_url}
+                  onFile={(file) => {
+                    setLogoFile(file)
+                    if (file) uploadLogo.mutate(file)
+                  }}
+                />
+                {uploadLogo.isPending ? (
+                  <p className="text-sm text-accent">Optimizando y subiendo logo…</p>
+                ) : null}
+              </div>
+            </FormRow>
             <FormRow label="Negocio">
               <Input hideLabel label="Negocio" value={form.business_name || name || ""} />
             </FormRow>
@@ -1615,25 +1689,43 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
           <StoreGallerySection />
           <FormSection
             title="Contacto"
-            description="Teléfonos en formato internacional, por ejemplo +523312345678."
+            description="Elige el país y escribe el número nacional. Se guarda en formato internacional."
           >
             <FormRow label="Dirección">
-              <Textarea hideLabel label="Dirección" value={form.address} onValueChange={(value) => update("address", value)} />
+              <AddressMapPicker
+                label="Dirección"
+                multiline
+                value={{
+                  address: form.address,
+                  latitude: form.latitude ?? null,
+                  longitude: form.longitude ?? null,
+                  place_id: form.place_id ?? null,
+                }}
+                onChange={(next) =>
+                  setForm({
+                    ...form,
+                    address: next.address,
+                    latitude: next.latitude,
+                    longitude: next.longitude,
+                    place_id: next.place_id,
+                  })
+                }
+              />
             </FormRow>
             <FormRow label="WhatsApp">
-              <Input
+              <PhoneField
                 hideLabel
                 label="WhatsApp"
                 value={form.whatsapp_phone}
-                onValueChange={(value) => update("whatsapp_phone", value)}
+                onChange={(value) => update("whatsapp_phone", value)}
               />
             </FormRow>
             <FormRow label="Teléfono">
-              <Input
+              <PhoneField
                 hideLabel
                 label="Teléfono"
                 value={form.contact_phone}
-                onValueChange={(value) => update("contact_phone", value)}
+                onChange={(value) => update("contact_phone", value)}
               />
             </FormRow>
           </FormSection>
@@ -1654,12 +1746,19 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
                   )
                   const provider_types: ProviderType[] =
                     next.length > 0 ? next : ["catering"]
+                  const allowed = new Set(
+                    (categoriesQuery.data ?? [])
+                      .filter((item) =>
+                        (item.provider_types ?? []).some((code) =>
+                          provider_types.includes(code as ProviderType),
+                        ),
+                      )
+                      .map((item) => item.name),
+                  )
                   update("provider_types", provider_types)
                   update(
                     "category_tags",
-                    form.category_tags.filter((item) =>
-                      new Set(provider_types.flatMap((key) => CATEGORY_BY_PROVIDER[key] ?? [])).has(item),
-                    ),
+                    form.category_tags.filter((item) => allowed.has(item)),
                   )
                   if (!provider_types.some((item) => RECIPE_PROVIDER_TYPES.has(item))) {
                     update("requires_recipes", false)
@@ -1675,23 +1774,32 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
             </FormRow>
             <FormRow label="Categorías de servicio">
               <div className="grid gap-2 sm:grid-cols-2">
-                {availableCategories.map((category) => (
-                  <label key={category} className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={form.category_tags.includes(category)}
-                      onChange={(event) =>
-                        update(
-                          "category_tags",
-                          event.target.checked
-                            ? [...form.category_tags, category]
-                            : form.category_tags.filter((item) => item !== category),
-                        )
-                      }
-                    />
-                    <span>{category}</span>
-                  </label>
-                ))}
+                {availableCategories.length === 0 ? (
+                  <p className="text-sm text-zinc-400 sm:col-span-2">
+                    No hay categorías activas para los giros seleccionados.
+                  </p>
+                ) : (
+                  availableCategories.map((category) => (
+                    <label
+                      key={category}
+                      className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.category_tags.includes(category)}
+                        onChange={(event) =>
+                          update(
+                            "category_tags",
+                            event.target.checked
+                              ? [...form.category_tags, category]
+                              : form.category_tags.filter((item) => item !== category),
+                          )
+                        }
+                      />
+                      <span>{category}</span>
+                    </label>
+                  ))
+                )}
               </div>
             </FormRow>
             {hasRecipes ? (

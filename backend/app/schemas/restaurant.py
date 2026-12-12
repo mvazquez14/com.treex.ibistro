@@ -35,7 +35,8 @@ class MenuCategoryRead(BaseModel):
     is_active: bool
 
 
-class VariantOptionIn(BaseModel):
+class ModifierOptionIn(BaseModel):
+    id: UUID | None = None
     name: str
     price_delta: Decimal = Decimal("0.00")
     recipe_id: UUID | None = None
@@ -43,7 +44,7 @@ class VariantOptionIn(BaseModel):
     display_order: int = 0
 
 
-class VariantOptionUpdate(BaseModel):
+class ModifierOptionUpdate(BaseModel):
     name: str | None = None
     price_delta: Decimal | None = None
     recipe_id: UUID | None = None
@@ -51,7 +52,7 @@ class VariantOptionUpdate(BaseModel):
     display_order: int | None = None
 
 
-class VariantOptionRead(BaseModel):
+class ModifierOptionRead(BaseModel):
     id: UUID
     name: str
     price_delta: Decimal
@@ -60,28 +61,53 @@ class VariantOptionRead(BaseModel):
     display_order: int
 
 
-class VariantGroupIn(BaseModel):
+class ModifierGroupIn(BaseModel):
     name: str
-    min_selections: int = 1
+    description: str = ""
+    min_selections: int = 0
     max_selections: int = 1
+    allow_option_quantity: bool = False
+    max_quantity_per_option: int = 1
+    free_selections_limit: int = 0
+    is_active: bool = True
     display_order: int = 0
-    options: list[VariantOptionIn] = Field(default_factory=list)
+    options: list[ModifierOptionIn] = Field(default_factory=list)
 
 
-class VariantGroupUpdate(BaseModel):
+class ModifierGroupUpdate(BaseModel):
     name: str | None = None
+    description: str | None = None
     min_selections: int | None = None
     max_selections: int | None = None
+    allow_option_quantity: bool | None = None
+    max_quantity_per_option: int | None = None
+    free_selections_limit: int | None = None
+    is_active: bool | None = None
     display_order: int | None = None
+    options: list[ModifierOptionIn] | None = None
 
 
-class VariantGroupRead(BaseModel):
+class ModifierGroupRead(BaseModel):
     id: UUID
     name: str
+    description: str
     min_selections: int
     max_selections: int
+    allow_option_quantity: bool
+    max_quantity_per_option: int
+    free_selections_limit: int
+    is_active: bool
     display_order: int
-    options: list[VariantOptionRead] = Field(default_factory=list)
+    linked_item_count: int = 0
+    options: list[ModifierOptionRead] = Field(default_factory=list)
+
+
+class ModifierGroupToggleIn(BaseModel):
+    is_active: bool
+
+
+class ItemModifierGroupsIn(BaseModel):
+    modifier_group_ids: list[UUID] = Field(default_factory=list)
 
 
 class MenuItemIn(BaseModel):
@@ -95,7 +121,7 @@ class MenuItemIn(BaseModel):
     is_available: bool = True
     is_featured: bool = False
     display_order: int = 0
-    variant_groups: list[VariantGroupIn] = Field(default_factory=list)
+    modifier_group_ids: list[UUID] = Field(default_factory=list)
 
 
 class MenuItemUpdate(BaseModel):
@@ -124,7 +150,7 @@ class MenuItemRead(BaseModel):
     is_available: bool
     is_featured: bool
     display_order: int
-    variant_groups: list[VariantGroupRead] = Field(default_factory=list)
+    modifier_groups: list[ModifierGroupRead] = Field(default_factory=list)
 
 
 class PublicDeliveryZone(BaseModel):
@@ -151,20 +177,21 @@ class PublicRestaurantMenu(BaseModel):
     landing_headline: str = "Ordena directo de nuestro menú"
 
 
-class OrderLineOptionIn(BaseModel):
+class OrderLineSelectionIn(BaseModel):
     option_id: UUID
+    quantity: int = Field(default=1, ge=1, le=99)
 
 
-class OrderLineGroupIn(BaseModel):
+class OrderLineModifierIn(BaseModel):
     group_id: UUID
-    option_ids: list[UUID] = Field(default_factory=list)
+    selections: list[OrderLineSelectionIn] = Field(default_factory=list)
 
 
 class OrderLineIn(BaseModel):
     menu_item_id: UUID
     quantity: int = Field(ge=1, le=99)
     notes: str = ""
-    groups: list[OrderLineGroupIn] = Field(default_factory=list)
+    selected_modifiers: list[OrderLineModifierIn] = Field(default_factory=list)
 
 
 class PublicOrderIn(BaseModel):
@@ -173,10 +200,34 @@ class PublicOrderIn(BaseModel):
     fulfillment_type: FulfillmentType
     delivery_zone_id: UUID | None = None
     delivery_address: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     delivery_references: str = ""
     payment_method: PaymentMethod
     customer_notes: str | None = None
+    scheduled_for: datetime | None = None
     items: list[OrderLineIn]
+
+
+class DeskOrderIn(BaseModel):
+    """Authenticated POS / kitchen desk order create."""
+
+    customer_name: str
+    customer_phone: str
+    fulfillment_type: FulfillmentType
+    delivery_zone_id: UUID | None = None
+    delivery_address: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
+    delivery_references: str = ""
+    payment_method: PaymentMethod
+    customer_notes: str | None = None
+    scheduled_for: datetime | None = None
+    items: list[OrderLineIn]
+    send_to_kitchen: bool = True
+    mark_paid: bool = False
 
 
 class PublicOrderOut(BaseModel):
@@ -199,6 +250,9 @@ class RestaurantOrderRead(BaseModel):
     fulfillment_type: FulfillmentType
     delivery_zone_id: UUID | None = None
     delivery_address: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     delivery_references: str = ""
     items_json: list[dict[str, Any]] = Field(default_factory=list)
     subtotal: Decimal
@@ -210,6 +264,7 @@ class RestaurantOrderRead(BaseModel):
     receipt_file_url: str | None = None
     status: RestaurantOrderStatus
     customer_notes: str | None = None
+    scheduled_for: datetime | None = None
     created_at: datetime
     tracking_url: str = ""
 

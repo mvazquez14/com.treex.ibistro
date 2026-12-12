@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, Column, Date, Integer, Time
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, Integer, Time
 from sqlmodel import Field, SQLModel
 
 from app.models.columns import (
@@ -65,6 +65,11 @@ class Quote(SQLModel, table=True):
     setup_time: time | None = Field(default=None, sa_column=Column(Time, nullable=True))
     slot_id: uuid.UUID = Field(sa_column=fk("service_schedule_slot.id"))
     venue_address: str = Field(max_length=500)
+    latitude: float | None = Field(default=None, sa_column=Column(Float, nullable=True))
+    longitude: float | None = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    place_id: str | None = Field(default=None, max_length=255)
     guest_count: int = Field(sa_column=Column(Integer, nullable=False))
     waiters_count: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
@@ -109,6 +114,11 @@ class Reservation(SQLModel, table=True):
     customer_name: str = Field(max_length=255)
     customer_phone: str = Field(max_length=20)
     venue_address: str = Field(max_length=500)
+    latitude: float | None = Field(default=None, sa_column=Column(Float, nullable=True))
+    longitude: float | None = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    place_id: str | None = Field(default=None, max_length=255)
     event_date: date = Field(sa_column=Column(Date, nullable=False, index=True))
     event_start: time | None = Field(default=None, sa_column=Column(Time, nullable=True))
     end_time: time | None = Field(default=None, sa_column=Column(Time, nullable=True))
@@ -194,6 +204,11 @@ class RestaurantOrder(SQLModel, table=True):
         sa_column=fk("delivery_zone.id", nullable=True, ondelete="SET NULL"),
     )
     delivery_address: str = Field(default="", max_length=500)
+    latitude: float | None = Field(default=None, sa_column=Column(Float, nullable=True))
+    longitude: float | None = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    place_id: str | None = Field(default=None, max_length=255)
     delivery_references: str = Field(default="", sa_column=text_column())
     items_json: list[Any] = Field(
         default_factory=list,
@@ -233,6 +248,10 @@ class RestaurantOrder(SQLModel, table=True):
     inventory_settled: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, server_default="false"),
+    )
+    scheduled_for: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True, index=True),
     )
     created_at: datetime = Field(default_factory=utcnow, sa_column=created_at_column())
 

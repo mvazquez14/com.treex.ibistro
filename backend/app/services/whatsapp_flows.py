@@ -29,6 +29,11 @@ _TEMPLATES = {
     105: "ibistro_reservation_confirmed_client",
     106: "ibistro_reservation_confirmed_store",
     107: "ibistro_reservation_updated_client",
+    108: "ibistro_rest_new_order_store",
+    109: "ibistro_rest_order_confirmed",
+    110: "ibistro_rest_order_ready",
+    111: "ibistro_rest_order_scheduled",
+    112: "ibistro_rest_payment_received",
 }
 # Keys must match Nuna system_parameter_translations.translated_value order.
 _STORE_QUOTE = (
@@ -114,27 +119,60 @@ async def notify_restaurant_order_created(
     tenant: Tenant,
     order: RestaurantOrder,
 ) -> None:
-    params = _order_params(tenant, order)
-    await _send(
-        session,
-        tasks,
-        102,
-        order.customer_phone,
-        params,
-        tenant.id,
-        "order",
-        order.id,
+    from app.models.enums import FulfillmentType
+    from app.services.quoting import money_text
+
+    modality = {
+        FulfillmentType.DELIVERY: "Delivery",
+        FulfillmentType.PICKUP: "Pickup",
+        FulfillmentType.DINE_IN: "En sucursal",
+    }.get(order.fulfillment_type, str(order.fulfillment_type))
+    payment = (
+        order.payment_method.value
+        if hasattr(order.payment_method, "value")
+        else str(order.payment_method)
     )
     await _send(
         session,
         tasks,
-        103,
+        108,
         tenant.whatsapp_phone,
-        _picked(params, _STORE_QUOTE),
+        {
+            "store_name": (tenant.business_name or "").strip() or "Tienda",
+            "order_number": order.order_number,
+            "modality": modality,
+            "client_name": (order.customer_name or "").strip() or "Cliente",
+            "formatted_total": money_text(order.total_amount),
+            "payment_method": payment,
+        },
         tenant.id,
         "order",
         order.id,
     )
+    if order.scheduled_for is not None:
+        when = order.scheduled_for
+        tracking = (
+            f"{settings.IBISTRO_PUBLIC_BASE_URL.rstrip('/')}"
+            f"/c/{tenant.slug}/order/{order.public_token}"
+        )
+        await _send(
+            session,
+            tasks,
+            111,
+            order.customer_phone,
+            {
+                "client_name": (order.customer_name or "").strip() or "Cliente",
+                "order_number": order.order_number,
+                "store_name": (tenant.business_name or "").strip() or "Tienda",
+                "scheduled_date": when.date().isoformat(),
+                "scheduled_time": f"{when:%H:%M}",
+                "formatted_total": money_text(order.total_amount),
+                "tracking_url": tracking,
+            },
+            tenant.id,
+            "order",
+            order.id,
+        )
 
 
 async def notify_restaurant_order_status(
@@ -143,13 +181,81 @@ async def notify_restaurant_order_status(
     tenant: Tenant,
     order: RestaurantOrder,
 ) -> None:
-    params = _order_params(tenant, order)
+    from app.models.enums import FulfillmentType, RestaurantOrderStatus
+
+    tracking = (
+        f"{settings.IBISTRO_PUBLIC_BASE_URL.rstrip('/')}"
+        f"/c/{tenant.slug}/order/{order.public_token}"
+    )
+    store_name = (tenant.business_name or "").strip() or "Tienda"
+    client_name = (order.customer_name or "").strip() or "Cliente"
+    if order.status is RestaurantOrderStatus.PREPARING:
+        prep = 25
+        for line in order.items_json or []:
+            # Best-effort ETA: 15 min base + 5 per distinct dish.
+            prep = max(prep, 15 + 5 * len(order.items_json or []))
+        await _send(
+            session,
+            tasks,
+            109,
+            order.customer_phone,
+            {
+                "client_name": client_name,
+                "store_name": store_name,
+                "order_number": order.order_number,
+                "eta_minutes": str(prep),
+                "tracking_url": tracking,
+            },
+            tenant.id,
+            "order",
+            order.id,
+        )
+        return
+    if order.status in {
+        RestaurantOrderStatus.READY,
+        RestaurantOrderStatus.OUT_FOR_DELIVERY,
+    }:
+        if order.status is RestaurantOrderStatus.OUT_FOR_DELIVERY:
+            ready_line = "Ya va en camino a tu dirección."
+        elif order.fulfillment_type is FulfillmentType.DINE_IN:
+            ready_line = "Ya puedes pasar a tu mesa."
+        else:
+            ready_line = "Ya puedes pasar a recogerlo."
+        await _send(
+            session,
+            tasks,
+            110,
+            order.customer_phone,
+            {
+                "order_number": order.order_number,
+                "store_name": store_name,
+                "ready_message": ready_line,
+                "tracking_url": tracking,
+            },
+            tenant.id,
+            "order",
+            order.id,
+        )
+
+
+async def notify_restaurant_payment_received(
+    tasks: BackgroundTasks | None,
+    session: AsyncSession,
+    tenant: Tenant,
+    order: RestaurantOrder,
+) -> None:
+    from app.services.quoting import money_text
+
     await _send(
         session,
         tasks,
-        104,
-        order.customer_phone,
-        params,
+        112,
+        tenant.whatsapp_phone,
+        {
+            "order_number": order.order_number,
+            "store_name": (tenant.business_name or "").strip() or "Tienda",
+            "formatted_total": money_text(order.total_amount),
+        },
         tenant.id,
         "order",
         order.id,

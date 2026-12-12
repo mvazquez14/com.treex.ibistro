@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 import sentry_sdk
@@ -25,6 +26,7 @@ from app.services.menu_photos import uploads_root
 from app.services.onboarding_service import dashboard_destination
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+STATIC_DIR = Path(__file__).parent / "static"
 _SPA_FALLBACK = (
     '<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">'
     "<title>iBistro</title></head><body>iBistro</body></html>"
@@ -78,14 +80,23 @@ app.add_middleware(
 async def http_exception_handler(
     request: Request, exc: HTTPException
 ) -> RedirectResponse | JSONResponse:
-    if exc.status_code == 401 and request.url.path.startswith("/dashboard"):
+    path = request.url.path
+    if exc.status_code == 401 and (
+        path.startswith("/dashboard") or path.startswith("/admin")
+    ):
         accept = request.headers.get("accept", "")
         if (
             request.headers.get("hx-request")
             or "text/html" in accept
             or "*/*" in accept
         ):
-            return RedirectResponse(url="/login", status_code=302)
+            return_to = path
+            if request.url.query:
+                return_to = f"{return_to}?{request.url.query}"
+            return RedirectResponse(
+                url=f"/login?{urlencode({'return_to': return_to})}",
+                status_code=302,
+            )
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
@@ -162,6 +173,12 @@ async def dashboard_app(
         return await _proxy_dashboard(request, path)
     return _dashboard_file(path)
 
+
+try:
+    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+except OSError:
+    pass
 
 try:
     app.mount("/uploads", StaticFiles(directory=uploads_root()), name="uploads")

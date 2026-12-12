@@ -205,6 +205,7 @@ class CategoryRead(BaseModel):
     id: UUID
     name: str
     slug: str
+    provider_types: list[str] = Field(default_factory=list)
 
 
 class MenuPhotoRead(BaseModel):

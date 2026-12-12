@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from fastapi import BackgroundTasks, HTTPException, status
-from sqlmodel import func, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.config import settings
@@ -15,8 +16,9 @@ from app.models import (
     DeliveryZone,
     Lead,
     MenuItem,
-    MenuItemVariantGroup,
-    MenuItemVariantOption,
+    MenuItemModifierLink,
+    MenuModifierGroup,
+    MenuModifierOption,
     RestaurantOrder,
     Tenant,
     Warehouse,
@@ -29,6 +31,7 @@ from app.models.enums import (
     RestaurantOrderStatus,
 )
 from app.schemas.restaurant import (
+    DeskOrderIn,
     PublicOrderIn,
     PublicOrderOut,
     RestaurantOrderCounts,
@@ -54,7 +57,7 @@ _ACTIVE = {
 }
 
 _STATUS_NOTIFY = {
-    RestaurantOrderStatus.ACCEPTED,
+    RestaurantOrderStatus.PREPARING,
     RestaurantOrderStatus.READY,
     RestaurantOrderStatus.OUT_FOR_DELIVERY,
 }
@@ -67,88 +70,26 @@ async def create_public_order(
     tasks: BackgroundTasks | None = None,
 ) -> PublicOrderOut:
     tenant = await tenant_by_slug(session, slug)
-    if not tenant.has_active_plan:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Este negocio no está disponible temporalmente",
-        )
-    if not has_restaurant(tenant.provider_types):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Este negocio no acepta pedidos de restaurante",
-        )
-    if not data.items:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Agrega al menos un platillo",
-        )
-    phone = require_phone(data.customer_phone)
-    customer_name = clean_name(data.customer_name)
-    fulfillment = data.fulfillment_type
-    delivery_fee = Decimal("0.00")
-    delivery_zone_id = None
-    delivery_address = ""
-    delivery_references = ""
-    if fulfillment is FulfillmentType.DELIVERY:
-        if data.delivery_zone_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Selecciona la zona de entrega",
-            )
-        zone = await owned(
-            session,
-            DeliveryZone,
-            data.delivery_zone_id,
-            tenant.id,
-            "No se encontró la zona de entrega",
-        )
-        delivery_zone_id = zone.id
-        delivery_fee = zone.freight_cost
-        delivery_address = clean_name(data.delivery_address, limit=500)
-        delivery_references = clean_text(data.delivery_references)
-    if data.payment_method is PaymentMethod.CASH and not tenant.accepts_cash:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Este negocio no acepta efectivo",
-        )
-    if data.payment_method is PaymentMethod.TRANSFER and not tenant.accepts_transfer:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Este negocio no acepta transferencia",
-        )
-
-    priced_items, subtotal = await _price_items(session, tenant.id, data.items)
-    rate = tenant_tax_rate(tenant)
-    _, tax, total = quote_totals(
-        subtotal + delivery_fee, Decimal("0.00"), rate, rate > 0
-    )
-    lead = await _upsert_lead(session, tenant.id, customer_name, phone)
-    order_number = await _next_order_number(session, tenant.id)
-    order = RestaurantOrder(
-        tenant_id=tenant.id,
-        order_number=order_number,
-        lead_id=lead.id,
-        customer_name=customer_name,
-        customer_phone=phone,
-        fulfillment_type=fulfillment,
-        delivery_zone_id=delivery_zone_id,
-        delivery_address=delivery_address,
-        delivery_references=delivery_references,
-        items_json=priced_items,
-        subtotal=subtotal,
-        delivery_fee=delivery_fee,
-        tax_amount=tax,
-        total_amount=total,
+    order = await _create_order(
+        session,
+        tenant,
+        customer_name=data.customer_name,
+        customer_phone=data.customer_phone,
+        fulfillment=data.fulfillment_type,
+        delivery_zone_id=data.delivery_zone_id,
+        delivery_address=data.delivery_address,
+        latitude=data.latitude,
+        longitude=data.longitude,
+        place_id=data.place_id,
+        delivery_references=data.delivery_references,
         payment_method=data.payment_method,
-        payment_status=PaymentStatus.UNPAID,
-        status=RestaurantOrderStatus.NEW,
-        customer_notes=clean_text(data.customer_notes) or None,
+        customer_notes=data.customer_notes,
+        scheduled_for=data.scheduled_for,
+        items=data.items,
+        initial_status=RestaurantOrderStatus.NEW,
+        mark_paid=False,
+        tasks=tasks,
     )
-    session.add(order)
-    await session.flush()
-    from app.services.whatsapp_flows import notify_restaurant_order_created
-
-    await notify_restaurant_order_created(tasks, session, tenant, order)
     return PublicOrderOut(
         id=order.id,
         order_number=order.order_number,
@@ -161,6 +102,155 @@ async def create_public_order(
     )
 
 
+async def create_desk_order(
+    session: AsyncSession,
+    tenant: Tenant,
+    data: DeskOrderIn,
+    tasks: BackgroundTasks | None = None,
+) -> RestaurantOrderRead:
+    initial = (
+        RestaurantOrderStatus.PREPARING
+        if data.send_to_kitchen
+        else RestaurantOrderStatus.NEW
+    )
+    order = await _create_order(
+        session,
+        tenant,
+        customer_name=data.customer_name,
+        customer_phone=data.customer_phone,
+        fulfillment=data.fulfillment_type,
+        delivery_zone_id=data.delivery_zone_id,
+        delivery_address=data.delivery_address,
+        latitude=data.latitude,
+        longitude=data.longitude,
+        place_id=data.place_id,
+        delivery_references=data.delivery_references,
+        payment_method=data.payment_method,
+        customer_notes=data.customer_notes,
+        scheduled_for=data.scheduled_for,
+        items=data.items,
+        initial_status=initial,
+        mark_paid=data.mark_paid,
+        tasks=tasks,
+    )
+    if initial is RestaurantOrderStatus.PREPARING and not order.inventory_settled:
+        await _settle_inventory(session, tenant, order)
+    return _order_read(order, tenant.slug)
+
+
+async def _create_order(
+    session: AsyncSession,
+    tenant: Tenant,
+    *,
+    customer_name: str,
+    customer_phone: str,
+    fulfillment: FulfillmentType,
+    delivery_zone_id: UUID | None,
+    delivery_address: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    place_id: str | None = None,
+    delivery_references: str,
+    payment_method: PaymentMethod,
+    customer_notes: str | None,
+    scheduled_for: datetime | None,
+    items: list[Any],
+    initial_status: RestaurantOrderStatus,
+    mark_paid: bool,
+    tasks: BackgroundTasks | None,
+) -> RestaurantOrder:
+    if not tenant.has_active_plan:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este negocio no está disponible temporalmente",
+        )
+    if not has_restaurant(tenant.provider_types):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Este negocio no acepta pedidos de restaurante",
+        )
+    if not items:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Agrega al menos un platillo",
+        )
+    phone = require_phone(customer_phone)
+    name = clean_name(customer_name)
+    fee = Decimal("0.00")
+    zone_id = None
+    address = ""
+    references = ""
+    if fulfillment is FulfillmentType.DELIVERY:
+        if delivery_zone_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Selecciona la zona de entrega",
+            )
+        zone = await owned(
+            session,
+            DeliveryZone,
+            delivery_zone_id,
+            tenant.id,
+            "No se encontró la zona de entrega",
+        )
+        zone_id = zone.id
+        fee = zone.freight_cost
+        address = clean_name(delivery_address, limit=500)
+        references = clean_text(delivery_references)
+    if payment_method is PaymentMethod.CASH and not tenant.accepts_cash:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Este negocio no acepta efectivo",
+        )
+    if payment_method is PaymentMethod.TRANSFER and not tenant.accepts_transfer:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Este negocio no acepta transferencia",
+        )
+
+    priced_items, subtotal = await _price_items(session, tenant.id, items)
+    rate = tenant_tax_rate(tenant)
+    _, tax, total = quote_totals(subtotal + fee, Decimal("0.00"), rate, rate > 0)
+    lead = await _upsert_lead(session, tenant.id, name, phone)
+    order_number = await _next_order_number(session, tenant.id)
+    order = RestaurantOrder(
+        tenant_id=tenant.id,
+        order_number=order_number,
+        lead_id=lead.id,
+        customer_name=name,
+        customer_phone=phone,
+        fulfillment_type=fulfillment,
+        delivery_zone_id=zone_id,
+        delivery_address=address,
+        latitude=latitude if fulfillment is FulfillmentType.DELIVERY else None,
+        longitude=longitude if fulfillment is FulfillmentType.DELIVERY else None,
+        place_id=(place_id or "").strip() or None
+        if fulfillment is FulfillmentType.DELIVERY
+        else None,
+        delivery_references=references,
+        items_json=priced_items,
+        subtotal=subtotal,
+        delivery_fee=fee,
+        tax_amount=tax,
+        total_amount=total,
+        payment_method=payment_method,
+        payment_status=PaymentStatus.PAID if mark_paid else PaymentStatus.UNPAID,
+        status=initial_status,
+        customer_notes=clean_text(customer_notes) or None,
+        scheduled_for=scheduled_for,
+    )
+    session.add(order)
+    await session.flush()
+    from app.services.whatsapp_flows import notify_restaurant_order_created
+
+    await notify_restaurant_order_created(tasks, session, tenant, order)
+    if initial_status is RestaurantOrderStatus.PREPARING:
+        from app.services.whatsapp_flows import notify_restaurant_order_status
+
+        await notify_restaurant_order_status(tasks, session, tenant, order)
+    return order
+
+
 async def get_public_order(
     session: AsyncSession, public_token: UUID
 ) -> RestaurantOrderRead:
@@ -171,7 +261,10 @@ async def get_public_order(
 
 
 async def upload_receipt(
-    session: AsyncSession, public_token: UUID, receipt_url: str
+    session: AsyncSession,
+    public_token: UUID,
+    receipt_url: str,
+    tasks: BackgroundTasks | None = None,
 ) -> RestaurantOrderRead:
     order = await _by_token(session, public_token)
     if order.payment_method is not PaymentMethod.TRANSFER:
@@ -183,6 +276,10 @@ async def upload_receipt(
     session.add(order)
     await session.flush()
     tenant = await session.get(Tenant, order.tenant_id)
+    if tenant is not None:
+        from app.services.whatsapp_flows import notify_restaurant_payment_received
+
+        await notify_restaurant_payment_received(tasks, session, tenant, order)
     return _order_read(order, tenant.slug if tenant else "")
 
 
@@ -191,13 +288,19 @@ async def list_orders(
     tenant: Tenant,
     *,
     status_filter: RestaurantOrderStatus | None = None,
+    scheduled_only: bool = False,
 ) -> list[RestaurantOrderRead]:
     statement = select(RestaurantOrder).where(RestaurantOrder.tenant_id == tenant.id)
     if status_filter is not None:
         statement = statement.where(RestaurantOrder.status == status_filter)
+    if scheduled_only:
+        statement = statement.where(col(RestaurantOrder.scheduled_for).is_not(None))
     result = await session.exec(statement)
     rows = list(result.all())
-    rows.sort(key=lambda row: row.created_at, reverse=True)
+    if scheduled_only:
+        rows.sort(key=lambda row: row.scheduled_for or row.created_at)
+    else:
+        rows.sort(key=lambda row: row.created_at, reverse=True)
     return [_order_read(row, tenant.slug) for row in rows]
 
 
@@ -248,10 +351,14 @@ async def update_status(
     order.status = new_status
     session.add(order)
     await session.flush()
+    settle_statuses = {
+        RestaurantOrderStatus.ACCEPTED,
+        RestaurantOrderStatus.PREPARING,
+    }
     if (
-        new_status is RestaurantOrderStatus.ACCEPTED
+        new_status in settle_statuses
         and not order.inventory_settled
-        and previous is not RestaurantOrderStatus.ACCEPTED
+        and previous not in settle_statuses
     ):
         await _settle_inventory(session, tenant, order)
     if new_status in _STATUS_NOTIFY and new_status is not previous:
@@ -275,40 +382,48 @@ async def _price_items(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"{item.name} no está disponible",
             )
-        groups = await session.exec(
-            select(MenuItemVariantGroup).where(
-                MenuItemVariantGroup.tenant_id == tenant_id,
-                MenuItemVariantGroup.menu_item_id == item.id,
+        link_result = await session.exec(
+            select(MenuItemModifierLink).where(
+                MenuItemModifierLink.tenant_id == tenant_id,
+                MenuItemModifierLink.menu_item_id == item.id,
             )
         )
-        group_rows = list(groups.all())
+        links = list(link_result.all())
+        links.sort(key=lambda row: row.display_order)
         selected_by_group = {
-            group.group_id: list(dict.fromkeys(group.option_ids))
-            for group in line.groups
+            block.group_id: list(block.selections)
+            for block in (line.selected_modifiers or [])
         }
         chosen: list[dict[str, Any]] = []
         unit_price = item.base_price
-        for group in group_rows:
-            option_ids = selected_by_group.get(group.id, [])
-            if len(option_ids) < group.min_selections:
+        for link in links:
+            group = await owned(
+                session,
+                MenuModifierGroup,
+                link.modifier_group_id,
+                tenant_id,
+                "No se encontró el grupo de variantes",
+            )
+            if not group.is_active:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Completa las opciones de «{group.name}»",
+                    detail=f"El grupo «{group.name}» no está activo",
                 )
-            if len(option_ids) > group.max_selections:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Seleccionaste demasiadas opciones en «{group.name}»",
-                )
-            for option_id in option_ids:
+            selections = selected_by_group.get(group.id, [])
+            units: list[tuple[MenuModifierOption, int]] = []
+            seen_options: set[UUID] = set()
+            for selection in selections:
+                quantity = int(selection.quantity or 1)
+                if quantity < 1:
+                    continue
                 option = await owned(
                     session,
-                    MenuItemVariantOption,
-                    option_id,
+                    MenuModifierOption,
+                    selection.option_id,
                     tenant_id,
                     f"Opción inválida en «{group.name}»",
                 )
-                if option.variant_group_id != group.id:
+                if option.modifier_group_id != group.id:
                     raise HTTPException(
                         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail=f"Opción inválida en «{group.name}»",
@@ -318,14 +433,67 @@ async def _price_items(
                         status_code=status.HTTP_409_CONFLICT,
                         detail=f"{option.name} no está disponible",
                     )
-                unit_price += option.price_delta
+                if not group.allow_option_quantity:
+                    if quantity != 1:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"«{group.name}» no permite cantidades por opción",
+                        )
+                    if option.id in seen_options:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"Opción duplicada en «{group.name}»",
+                        )
+                elif quantity > group.max_quantity_per_option:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"Máximo {group.max_quantity_per_option} de "
+                            f"«{option.name}» en «{group.name}»"
+                        ),
+                    )
+                seen_options.add(option.id)
+                units.append((option, quantity))
+            total_qty = sum(qty for _, qty in units)
+            if total_qty < group.min_selections:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Completa las opciones de «{group.name}»",
+                )
+            if total_qty > group.max_selections:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Seleccionaste demasiadas opciones en «{group.name}»",
+                )
+            free_remaining = max(0, group.free_selections_limit)
+            for option, quantity in units:
+                charge_units = 0
+                free_units = 0
+                for _ in range(quantity):
+                    if free_remaining > 0:
+                        free_remaining -= 1
+                        free_units += 1
+                    else:
+                        charge_units += 1
+                charge = option.price_delta * charge_units
+                unit_price += charge
+                label = (
+                    f"{quantity}x {option.name}"
+                    if quantity > 1
+                    else option.name
+                )
+                if charge > 0:
+                    label = f"{label} (+${charge:.2f})"
                 chosen.append(
                     {
                         "group_id": str(group.id),
                         "group_name": group.name,
                         "option_id": str(option.id),
                         "option_name": option.name,
+                        "quantity": quantity,
                         "price_delta": str(option.price_delta),
+                        "charge": str(charge),
+                        "label": label,
                         "recipe_id": str(option.recipe_id) if option.recipe_id else None,
                     }
                 )
@@ -422,9 +590,10 @@ async def _settle_inventory(
                 )
         for variant in line.get("variants") or []:
             variant_recipe = variant.get("recipe_id")
-            if variant_recipe and quantity > 0:
+            variant_qty = float(variant.get("quantity") or 1) * quantity
+            if variant_recipe and variant_qty > 0:
                 for need in await explosion_for_recipe(
-                    session, tenant.id, UUID(str(variant_recipe)), quantity
+                    session, tenant.id, UUID(str(variant_recipe)), variant_qty
                 ):
                     needs[need.ingredient_id] = needs.get(
                         need.ingredient_id, 0.0
@@ -460,6 +629,9 @@ def _order_read(order: RestaurantOrder, slug: str) -> RestaurantOrderRead:
         fulfillment_type=order.fulfillment_type,
         delivery_zone_id=order.delivery_zone_id,
         delivery_address=order.delivery_address,
+        latitude=order.latitude,
+        longitude=order.longitude,
+        place_id=order.place_id,
         delivery_references=order.delivery_references,
         items_json=list(order.items_json or []),
         subtotal=order.subtotal,
@@ -471,6 +643,7 @@ def _order_read(order: RestaurantOrder, slug: str) -> RestaurantOrderRead:
         receipt_file_url=order.receipt_file_url,
         status=order.status,
         customer_notes=order.customer_notes,
+        scheduled_for=order.scheduled_for,
         created_at=order.created_at,
         tracking_url=_tracking_url(slug, order.public_token) if slug else "",
     )

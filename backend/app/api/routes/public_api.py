@@ -24,11 +24,17 @@ from app.schemas.restaurant import (
     PublicRestaurantMenu,
     RestaurantOrderRead,
 )
-from app.services import quoting, restaurant_menu, restaurant_orders
+from app.schemas.platform import MapsConfigOut
+from app.services import platform_settings, quoting, restaurant_menu, restaurant_orders
 from app.services.menu_photos import save_gallery_photo
 from app.templating import templates
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+
+@router.get("/maps-config", response_model=MapsConfigOut)
+async def public_maps_config(session: SessionDep) -> MapsConfigOut:
+    return await platform_settings.maps_config(session)
 
 
 def _event_date(value: str) -> date:
@@ -52,6 +58,7 @@ async def public_order_status(
 async def public_order_receipt(
     session: SessionDep,
     public_token: UUID,
+    tasks: BackgroundTasks,
     receipt: UploadFile = File(),
 ) -> RestaurantOrderRead:
     order = await restaurant_orders.get_public_order(session, public_token)
@@ -65,7 +72,9 @@ async def public_order_receipt(
     row = result.first()
     tenant_id = row.tenant_id if row is not None else order.id
     url = await save_gallery_photo(tenant_id, receipt, folder_name="receipts")
-    updated = await restaurant_orders.upload_receipt(session, public_token, url)
+    updated = await restaurant_orders.upload_receipt(
+        session, public_token, url, tasks=tasks
+    )
     await session.commit()
     return updated
 

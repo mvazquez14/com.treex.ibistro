@@ -1,10 +1,11 @@
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Query, status
 
 from app.api.deps import CurrentActiveTenant, SessionDep
 from app.models.enums import RestaurantOrderStatus
 from app.schemas.restaurant import (
+    DeskOrderIn,
     RestaurantOrderCounts,
     RestaurantOrderRead,
     RestaurantOrderStatusIn,
@@ -19,11 +20,32 @@ async def list_orders(
     session: SessionDep,
     tenant: CurrentActiveTenant,
     status_filter: RestaurantOrderStatus | None = Query(default=None, alias="status"),
+    scheduled_only: bool = Query(default=False),
 ) -> list[RestaurantOrderRead]:
     restaurant_menu.require_restaurant(tenant)
     return await restaurant_orders.list_orders(
-        session, tenant, status_filter=status_filter
+        session,
+        tenant,
+        status_filter=status_filter,
+        scheduled_only=scheduled_only,
     )
+
+
+@router.post(
+    "",
+    response_model=RestaurantOrderRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_desk_order(
+    session: SessionDep,
+    tenant: CurrentActiveTenant,
+    data: DeskOrderIn,
+    tasks: BackgroundTasks,
+) -> RestaurantOrderRead:
+    restaurant_menu.require_restaurant(tenant)
+    row = await restaurant_orders.create_desk_order(session, tenant, data, tasks)
+    await session.commit()
+    return row
 
 
 @router.get("/counts", response_model=RestaurantOrderCounts)

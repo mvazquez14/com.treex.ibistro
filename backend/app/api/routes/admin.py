@@ -8,7 +8,8 @@ from starlette.responses import RedirectResponse, Response
 from app.api.deps import CurrentSuperuser, SessionDep
 from app.api.forms import checked, int_field
 from app.core.config import settings
-from app.services import admin_panel
+from app.schemas.platform import PlatformSettingUpdate
+from app.services import admin_panel, platform_settings
 from app.services.impersonation import sign_impersonation
 from app.templating import failure, render
 
@@ -36,10 +37,8 @@ async def _render(
 
 
 @router.get("")
-async def admin_page(
-    request: Request, session: SessionDep, _actor: CurrentSuperuser
-) -> Response:
-    return await _render(request, session)
+async def admin_page(_actor: CurrentSuperuser) -> RedirectResponse:
+    return RedirectResponse(url="/dashboard/admin/tenants", status_code=302)
 
 
 @router.post("/categories")
@@ -100,6 +99,51 @@ async def update_category(
             action="upsert_category",
             target_tenant_id=None,
             detail={"category_id": str(row.id), "name": row.name},
+        )
+        await session.commit()
+    except HTTPException as exc:
+        await session.rollback()
+        message, code = failure(exc)
+        return await _render(request, session, message, code)
+    return await _render(request, session)
+
+
+@router.post("/maps-settings")
+async def save_maps_settings(
+    request: Request,
+    session: SessionDep,
+    actor: CurrentSuperuser,
+    google_maps_api_key: str = Form(default=""),
+    default_map_lat: str = Form(default="20.6767"),
+    default_map_lng: str = Form(default="-103.3475"),
+) -> Response:
+    try:
+        before = await platform_settings.read_settings(session)
+        try:
+            lat = float(default_map_lat)
+            lng = float(default_map_lng)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Latitud o longitud inválida") from exc
+        saved = await platform_settings.update_settings(
+            session,
+            PlatformSettingUpdate(
+                google_maps_api_key=google_maps_api_key,
+                default_map_lat=lat,
+                default_map_lng=lng,
+            ),
+        )
+        await admin_panel.write_audit(
+            session,
+            actor_nuna_org_id=str(actor["nuna_org_id"]),
+            actor_email=str(actor["email"]),
+            action="update_platform_maps_settings",
+            target_tenant_id=None,
+            detail={
+                "google_maps_api_key": saved.google_maps_api_key_masked,
+                "previous_key": before.google_maps_api_key_masked,
+                "default_map_lat": str(saved.default_map_lat),
+                "default_map_lng": str(saved.default_map_lng),
+            },
         )
         await session.commit()
     except HTTPException as exc:
@@ -187,7 +231,7 @@ async def stop_impersonation(session: SessionDep, actor: CurrentSuperuser) -> Re
         detail={},
     )
     await session.commit()
-    response = RedirectResponse(url="/admin", status_code=302)
+    response = RedirectResponse(url="/dashboard/admin/tenants", status_code=302)
     response.delete_cookie(key=settings.IMPERSONATION_COOKIE_NAME, path="/")
     return response
 
@@ -208,7 +252,7 @@ async def impersonate(
         detail={"slug": tenant.slug},
     )
     await session.commit()
-    response = RedirectResponse(url="/dashboard/menu", status_code=302)
+    response = RedirectResponse(url="/dashboard/", status_code=302)
     response.set_cookie(
         key=settings.IMPERSONATION_COOKIE_NAME,
         value=sign_impersonation(
