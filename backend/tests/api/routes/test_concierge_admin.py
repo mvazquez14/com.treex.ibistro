@@ -386,8 +386,15 @@ def test_admin_impersonation_and_catalog_clone(
     client: TestClient, memory_db: MemorySession
 ) -> None:
     asyncio.run(seed())
-    denied = client.get("/admin")
-    assert denied.status_code == 401
+    denied = client.get("/admin", headers={"Accept": "text/html"})
+    assert denied.status_code == 302
+    assert denied.headers["location"] == "/login?return_to=%2Fadmin"
+    login = client.get("/login", params={"return_to": "/admin"})
+    assert login.status_code == 302
+    assert login.headers["location"].startswith(settings.NUNA_LOGIN_URL)
+    assert "return_to=%2Fadmin" in login.headers["location"]
+    json_denied = client.get("/admin", headers={"Accept": "application/json"})
+    assert json_denied.status_code == 401
     _login(client, "demo")
     forbidden = client.get("/admin")
     assert forbidden.status_code == 403

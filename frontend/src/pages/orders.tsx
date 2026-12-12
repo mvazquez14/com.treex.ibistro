@@ -1,9 +1,10 @@
 import { Boxes3, Printer } from "@gravity-ui/icons"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { toast } from "@heroui/react"
+import { Popover, toast } from "@heroui/react"
 
 import { api, money, patchBody } from "@/api"
+import { MiniMapPin } from "@/components/maps/AddressMapPicker"
 import { StatusPill } from "@/components/ui-kit"
 import { Button } from "@/ui/controls"
 
@@ -14,6 +15,9 @@ type Order = {
   customer_phone: string
   fulfillment_type: string
   delivery_address: string
+  latitude?: number | null
+  longitude?: number | null
+  place_id?: string | null
   items_json: Array<{
     name: string
     quantity: number
@@ -291,6 +295,30 @@ export function OrdersPage() {
                 </p>
               </div>
               <ItemsBreakdown items={selected.items_json} />
+              {selected.fulfillment_type === "delivery" && selected.delivery_address ? (
+                <div className="space-y-2 rounded-xl border border-zinc-800 bg-background-tertiary p-3">
+                  <p className="text-sm font-medium text-zinc-200">Entrega</p>
+                  <p className="text-sm text-zinc-300">{selected.delivery_address}</p>
+                  {selected.latitude != null && selected.longitude != null ? (
+                    <Popover>
+                      <Popover.Trigger className="inline-flex cursor-pointer items-center rounded-full border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">
+                        Ver en mapa
+                      </Popover.Trigger>
+                      <Popover.Content
+                        placement="bottom start"
+                        className="w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-zinc-800/80 bg-background-secondary p-3 shadow-2xl"
+                      >
+                        <Popover.Dialog className="outline-none">
+                          <MiniMapPin
+                            latitude={selected.latitude}
+                            longitude={selected.longitude}
+                          />
+                        </Popover.Dialog>
+                      </Popover.Content>
+                    </Popover>
+                  ) : null}
+                </div>
+              ) : null}
               {selected.customer_notes ? (
                 <p className="rounded-xl border border-zinc-800 bg-background-tertiary p-3 text-sm text-zinc-300">
                   Cocina: {selected.customer_notes}

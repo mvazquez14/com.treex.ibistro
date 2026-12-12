@@ -47,6 +47,11 @@ class Tenant(SQLModel, table=True):
     business_name: str = Field(max_length=255)
     rfc: str = Field(default="", max_length=20)
     address: str = Field(default="", max_length=500)
+    latitude: float | None = Field(default=None, sa_column=Column(Float, nullable=True))
+    longitude: float | None = Field(
+        default=None, sa_column=Column(Float, nullable=True)
+    )
+    place_id: str | None = Field(default=None, max_length=255)
     logo_url: str | None = Field(default=None, max_length=2048)
     category_tags: list[str] = Field(
         default_factory=list,

@@ -4,6 +4,7 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from starlette.datastructures import FormData
 from starlette.responses import Response
 
@@ -30,6 +31,16 @@ def _event_date(value: str) -> date:
 def _text(form: FormData, name: str) -> str:
     value = form.get(name)
     return value.strip() if isinstance(value, str) else ""
+
+
+def _optional_float(value: str) -> float | None:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
 
 
 def _texts(form: FormData, name: str) -> list[str]:
@@ -105,6 +116,9 @@ async def _quote_form(request: Request) -> PublicQuoteIn:
         whatsapp_phone=_text(form, "whatsapp_phone"),
         email=_text(form, "email") or None,
         venue_address=_text(form, "venue_address"),
+        latitude=_optional_float(_text(form, "latitude")),
+        longitude=_optional_float(_text(form, "longitude")),
+        place_id=_text(form, "place_id") or None,
         special_requests=_text(form, "special_requests") or None,
         selected_options=selected,
         extras=extras,
@@ -131,6 +145,42 @@ async def availability(
     month: str = Query(min_length=7, max_length=7),
 ) -> MonthAvailability:
     return await quoting.public_month(session, slug, month)
+
+
+@router.get("/c/{slug}/manifest.webmanifest")
+async def landing_manifest(session: SessionDep, slug: str) -> JSONResponse:
+    page = await quoting.landing_page(session, slug)
+    name = (page.business_name or "iBistro").strip() or "iBistro"
+    icon_src = (page.logo_url or "").strip() or "/static/pwa/icon-512.png"
+    body = {
+        "name": name,
+        "short_name": name[:12],
+        "start_url": f"/c/{page.slug}",
+        "scope": f"/c/{page.slug}",
+        "display": "standalone",
+        "background_color": "#060604",
+        "theme_color": "#060604",
+        "lang": "es-MX",
+        "icons": [
+            {
+                "src": icon_src,
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": icon_src if page.logo_url else "/static/pwa/icon-512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+        ],
+    }
+    return JSONResponse(
+        content=body,
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 @router.get("/c/{slug}")

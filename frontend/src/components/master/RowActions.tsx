@@ -10,12 +10,14 @@ export function RowActions({
   summary,
   onDelete,
   onView,
+  onEdit,
   onApprove,
 }: {
-  editTo: string
+  editTo?: string
   summary: ReactNode
   onDelete: () => Promise<void>
   onView?: () => void
+  onEdit?: () => void
   onApprove?: () => void
 }) {
   const navigate = useNavigate()
@@ -37,7 +39,17 @@ export function RowActions({
                 <Label>Aprobar cotización</Label>
               </Dropdown.Item>
             ) : null}
-            <Dropdown.Item id="edit" textValue="Editar" onAction={() => void navigate({ to: editTo as never })}>
+            <Dropdown.Item
+              id="edit"
+              textValue="Editar"
+              onAction={() => {
+                if (onEdit) {
+                  onEdit()
+                  return
+                }
+                if (editTo) void navigate({ to: editTo as never })
+              }}
+            >
               <Label>Editar</Label>
             </Dropdown.Item>
             <Dropdown.Item id="delete" textValue="Eliminar" onAction={() => setConfirm(true)}>

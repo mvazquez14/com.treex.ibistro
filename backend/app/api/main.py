@@ -6,6 +6,7 @@ from app.api.routes import (
     menu,
     operations,
     pos,
+    platform,
     public_api,
     quotes,
     reports,
@@ -28,6 +29,7 @@ api_router.include_router(restaurant_orders.router)
 api_router.include_router(warehouses.router)
 api_router.include_router(equipment.router)
 api_router.include_router(public_api.router)
+api_router.include_router(platform.router)
 api_router.include_router(schedule.router)
 api_router.include_router(quotes.router)
 api_router.include_router(reservations.router)

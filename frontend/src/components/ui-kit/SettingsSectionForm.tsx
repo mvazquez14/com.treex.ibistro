@@ -10,11 +10,54 @@ type ListRoute =
   | "/menu/packages"
   | "/menu/extras"
   | "/menu-catalog"
+  | "/carta-categories"
+  | "/menu-modifiers"
   | "/orders"
   | "/warehouses"
   | "/ingredients"
   | "/suppliers"
   | "/equipment"
+
+export function LocalFormActions({
+  onSave,
+  onCancel,
+  saving,
+  saveLabel = "Guardar cambios",
+}: {
+  onSave: () => Promise<unknown> | void
+  onCancel: () => void
+  saving?: boolean
+  saveLabel?: string
+}) {
+  async function save() {
+    try {
+      await onSave()
+      toast.success("Cambios guardados", {
+        description: "La información se actualizó correctamente.",
+        timeout: 4000,
+      })
+    } catch (reason) {
+      const description = reason instanceof Error ? reason.message : "No se pudo guardar"
+      toast.danger("Error al guardar", { description, timeout: 4000 })
+    }
+  }
+  return (
+    <div className="grid grid-cols-1 py-6 lg:grid-cols-12">
+      <div className="flex items-center gap-3 lg:col-span-8 lg:col-start-5">
+        <Button
+          className="bg-accent font-semibold text-accent-foreground"
+          onPress={() => void save()}
+          isLoading={saving}
+        >
+          {saveLabel}
+        </Button>
+        <Button variant="flat" onPress={onCancel}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 export function SettingsSectionForm({
   icon,

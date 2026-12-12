@@ -2,6 +2,7 @@ import {
   Avatar as HeroAvatar,
   Button as HeroButton,
   Card as HeroCard,
+  Checkbox as HeroCheckbox,
   Chip as HeroChip,
   Input as HeroInput,
   Label,
@@ -10,6 +11,7 @@ import {
   Switch as HeroSwitch,
   TextArea,
 } from "@heroui/react"
+import { Xmark } from "@gravity-ui/icons"
 import { Link } from "@tanstack/react-router"
 import type { KeyboardEvent, ReactNode } from "react"
 
@@ -23,6 +25,7 @@ type ButtonProps = {
   color?: "primary" | "danger" | "default"
   size?: "sm" | "md" | "lg"
   isLoading?: boolean
+  isPending?: boolean
   startContent?: ReactNode
   to?: string
   params?: Record<string, string>
@@ -41,6 +44,7 @@ export function Button({
   color,
   size,
   isLoading,
+  isPending,
   startContent,
   to,
   params,
@@ -50,6 +54,7 @@ export function Button({
   className,
   ...rest
 }: ButtonProps) {
+  const busy = Boolean(isLoading || isPending)
   const tone =
     color === "danger"
       ? "danger"
@@ -97,7 +102,7 @@ export function Button({
       variant={tone}
       size={size === "sm" ? "sm" : size === "lg" ? "lg" : "md"}
       isIconOnly={isIconOnly}
-      isDisabled={isLoading}
+      isDisabled={busy}
       className={className}
       onPress={onPress}
     >
@@ -192,9 +197,25 @@ export function Select({
           {(selectedKeys ?? []).map((key) => (
             <span
               key={key}
-              className="rounded-full border border-zinc-700 bg-background-tertiary px-2 py-0.5 text-xs text-zinc-200"
+              className="inline-flex items-center gap-1 rounded-full border border-zinc-700 bg-background-tertiary px-2 py-0.5 text-xs text-zinc-200"
             >
               {getKeyLabel ? getKeyLabel(key) : key}
+              <button
+                type="button"
+                className="grid size-4 place-items-center rounded-full text-zinc-400 hover:bg-zinc-700 hover:text-white"
+                aria-label={`Quitar ${getKeyLabel ? getKeyLabel(key) : key}`}
+                onClick={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  onSelectionChange?.((selectedKeys ?? []).filter((item) => item !== key))
+                }}
+                onPointerDown={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                }}
+              >
+                <Xmark width={12} height={12} />
+              </button>
             </span>
           ))}
         </div>
@@ -258,17 +279,21 @@ export function SelectItem({ id, children }: { id: string; children: ReactNode }
 export function Switch({
   isSelected,
   onValueChange,
+  onChange,
   children,
   size,
 }: {
   isSelected?: boolean
   onValueChange?: (value: boolean) => void
+  onChange?: (value: boolean) => void
   children?: ReactNode
   size?: string
   color?: string
+  "aria-label"?: string
 }) {
+  const handle = onValueChange ?? onChange
   return (
-    <HeroSwitch isSelected={isSelected} onChange={onValueChange} size={size === "sm" ? "sm" : "md"}>
+    <HeroSwitch isSelected={isSelected} onChange={handle} size={size === "sm" ? "sm" : "md"}>
       <HeroSwitch.Content>
         <HeroSwitch.Control>
           <HeroSwitch.Thumb />
@@ -276,6 +301,27 @@ export function Switch({
         {children}
       </HeroSwitch.Content>
     </HeroSwitch>
+  )
+}
+
+export function Checkbox({
+  isSelected,
+  onChange,
+  children,
+}: {
+  isSelected?: boolean
+  onChange?: (checked: boolean) => void
+  children?: ReactNode
+}) {
+  return (
+    <HeroCheckbox variant="secondary" isSelected={isSelected} onChange={onChange}>
+      <HeroCheckbox.Content>
+        <HeroCheckbox.Control>
+          <HeroCheckbox.Indicator />
+        </HeroCheckbox.Control>
+        {children}
+      </HeroCheckbox.Content>
+    </HeroCheckbox>
   )
 }
 

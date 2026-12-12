@@ -16,8 +16,9 @@ from app.models import (
     DeliveryZone,
     Lead,
     MenuItem,
-    MenuItemVariantGroup,
-    MenuItemVariantOption,
+    MenuItemModifierLink,
+    MenuModifierGroup,
+    MenuModifierOption,
     RestaurantOrder,
     Tenant,
     Warehouse,
@@ -77,6 +78,9 @@ async def create_public_order(
         fulfillment=data.fulfillment_type,
         delivery_zone_id=data.delivery_zone_id,
         delivery_address=data.delivery_address,
+        latitude=data.latitude,
+        longitude=data.longitude,
+        place_id=data.place_id,
         delivery_references=data.delivery_references,
         payment_method=data.payment_method,
         customer_notes=data.customer_notes,
@@ -117,6 +121,9 @@ async def create_desk_order(
         fulfillment=data.fulfillment_type,
         delivery_zone_id=data.delivery_zone_id,
         delivery_address=data.delivery_address,
+        latitude=data.latitude,
+        longitude=data.longitude,
+        place_id=data.place_id,
         delivery_references=data.delivery_references,
         payment_method=data.payment_method,
         customer_notes=data.customer_notes,
@@ -140,6 +147,9 @@ async def _create_order(
     fulfillment: FulfillmentType,
     delivery_zone_id: UUID | None,
     delivery_address: str,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    place_id: str | None = None,
     delivery_references: str,
     payment_method: PaymentMethod,
     customer_notes: str | None,
@@ -212,6 +222,11 @@ async def _create_order(
         fulfillment_type=fulfillment,
         delivery_zone_id=zone_id,
         delivery_address=address,
+        latitude=latitude if fulfillment is FulfillmentType.DELIVERY else None,
+        longitude=longitude if fulfillment is FulfillmentType.DELIVERY else None,
+        place_id=(place_id or "").strip() or None
+        if fulfillment is FulfillmentType.DELIVERY
+        else None,
         delivery_references=references,
         items_json=priced_items,
         subtotal=subtotal,
@@ -367,40 +382,48 @@ async def _price_items(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"{item.name} no está disponible",
             )
-        groups = await session.exec(
-            select(MenuItemVariantGroup).where(
-                MenuItemVariantGroup.tenant_id == tenant_id,
-                MenuItemVariantGroup.menu_item_id == item.id,
+        link_result = await session.exec(
+            select(MenuItemModifierLink).where(
+                MenuItemModifierLink.tenant_id == tenant_id,
+                MenuItemModifierLink.menu_item_id == item.id,
             )
         )
-        group_rows = list(groups.all())
+        links = list(link_result.all())
+        links.sort(key=lambda row: row.display_order)
         selected_by_group = {
-            group.group_id: list(dict.fromkeys(group.option_ids))
-            for group in line.groups
+            block.group_id: list(block.selections)
+            for block in (line.selected_modifiers or [])
         }
         chosen: list[dict[str, Any]] = []
         unit_price = item.base_price
-        for group in group_rows:
-            option_ids = selected_by_group.get(group.id, [])
-            if len(option_ids) < group.min_selections:
+        for link in links:
+            group = await owned(
+                session,
+                MenuModifierGroup,
+                link.modifier_group_id,
+                tenant_id,
+                "No se encontró el grupo de variantes",
+            )
+            if not group.is_active:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Completa las opciones de «{group.name}»",
+                    detail=f"El grupo «{group.name}» no está activo",
                 )
-            if len(option_ids) > group.max_selections:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Seleccionaste demasiadas opciones en «{group.name}»",
-                )
-            for option_id in option_ids:
+            selections = selected_by_group.get(group.id, [])
+            units: list[tuple[MenuModifierOption, int]] = []
+            seen_options: set[UUID] = set()
+            for selection in selections:
+                quantity = int(selection.quantity or 1)
+                if quantity < 1:
+                    continue
                 option = await owned(
                     session,
-                    MenuItemVariantOption,
-                    option_id,
+                    MenuModifierOption,
+                    selection.option_id,
                     tenant_id,
                     f"Opción inválida en «{group.name}»",
                 )
-                if option.variant_group_id != group.id:
+                if option.modifier_group_id != group.id:
                     raise HTTPException(
                         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail=f"Opción inválida en «{group.name}»",
@@ -410,14 +433,67 @@ async def _price_items(
                         status_code=status.HTTP_409_CONFLICT,
                         detail=f"{option.name} no está disponible",
                     )
-                unit_price += option.price_delta
+                if not group.allow_option_quantity:
+                    if quantity != 1:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"«{group.name}» no permite cantidades por opción",
+                        )
+                    if option.id in seen_options:
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"Opción duplicada en «{group.name}»",
+                        )
+                elif quantity > group.max_quantity_per_option:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"Máximo {group.max_quantity_per_option} de "
+                            f"«{option.name}» en «{group.name}»"
+                        ),
+                    )
+                seen_options.add(option.id)
+                units.append((option, quantity))
+            total_qty = sum(qty for _, qty in units)
+            if total_qty < group.min_selections:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Completa las opciones de «{group.name}»",
+                )
+            if total_qty > group.max_selections:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"Seleccionaste demasiadas opciones en «{group.name}»",
+                )
+            free_remaining = max(0, group.free_selections_limit)
+            for option, quantity in units:
+                charge_units = 0
+                free_units = 0
+                for _ in range(quantity):
+                    if free_remaining > 0:
+                        free_remaining -= 1
+                        free_units += 1
+                    else:
+                        charge_units += 1
+                charge = option.price_delta * charge_units
+                unit_price += charge
+                label = (
+                    f"{quantity}x {option.name}"
+                    if quantity > 1
+                    else option.name
+                )
+                if charge > 0:
+                    label = f"{label} (+${charge:.2f})"
                 chosen.append(
                     {
                         "group_id": str(group.id),
                         "group_name": group.name,
                         "option_id": str(option.id),
                         "option_name": option.name,
+                        "quantity": quantity,
                         "price_delta": str(option.price_delta),
+                        "charge": str(charge),
+                        "label": label,
                         "recipe_id": str(option.recipe_id) if option.recipe_id else None,
                     }
                 )
@@ -514,9 +590,10 @@ async def _settle_inventory(
                 )
         for variant in line.get("variants") or []:
             variant_recipe = variant.get("recipe_id")
-            if variant_recipe and quantity > 0:
+            variant_qty = float(variant.get("quantity") or 1) * quantity
+            if variant_recipe and variant_qty > 0:
                 for need in await explosion_for_recipe(
-                    session, tenant.id, UUID(str(variant_recipe)), quantity
+                    session, tenant.id, UUID(str(variant_recipe)), variant_qty
                 ):
                     needs[need.ingredient_id] = needs.get(
                         need.ingredient_id, 0.0
@@ -552,6 +629,9 @@ def _order_read(order: RestaurantOrder, slug: str) -> RestaurantOrderRead:
         fulfillment_type=order.fulfillment_type,
         delivery_zone_id=order.delivery_zone_id,
         delivery_address=order.delivery_address,
+        latitude=order.latitude,
+        longitude=order.longitude,
+        place_id=order.place_id,
         delivery_references=order.delivery_references,
         items_json=list(order.items_json or []),
         subtotal=order.subtotal,

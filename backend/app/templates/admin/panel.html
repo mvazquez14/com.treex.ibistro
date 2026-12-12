@@ -4,6 +4,102 @@
   {% endif %}
 
   <section class="card rounded-xl p-5">
+    <h1 class="mb-2 text-lg font-semibold">Integración Google Maps Platform</h1>
+    <p class="mb-4 text-sm text-zinc-400">
+      API Key para Places Autocomplete y mapas en dashboard y micro-landings.
+      Centro por defecto: Zapopan / Guadalajara.
+    </p>
+    <form class="grid gap-3 md:grid-cols-2" method="post" action="/admin/maps-settings"
+          hx-post="/admin/maps-settings" hx-target="#admin-panel" hx-swap="outerHTML">
+      <label class="text-sm md:col-span-2">
+        Google Maps API Key
+        <input name="google_maps_api_key" type="password" autocomplete="off"
+               placeholder="{% if screen.maps.has_api_key %}Guardada: {{ screen.maps.google_maps_api_key_masked }}{% else %}AIza…{% endif %}"
+               value="{{ screen.maps.google_maps_api_key }}">
+      </label>
+      <label class="text-sm">
+        Latitud centro
+        <input name="default_map_lat" type="number" step="any" required
+               value="{{ screen.maps.default_map_lat }}">
+      </label>
+      <label class="text-sm">
+        Longitud centro
+        <input name="default_map_lng" type="number" step="any" required
+               value="{{ screen.maps.default_map_lng }}">
+      </label>
+      <div class="md:col-span-2">
+        <button class="primary rounded-lg px-4 py-2" type="submit">Probar y Guardar</button>
+        {% if screen.maps.has_api_key %}
+        <span class="ml-3 text-sm text-zinc-400">Key actual: {{ screen.maps.google_maps_api_key_masked }}</span>
+        {% endif %}
+      </div>
+    </form>
+    <div class="mt-4">
+      <p class="mb-2 text-sm font-medium text-zinc-200">Vista previa</p>
+      <p id="maps-preview-error" class="mb-2 hidden rounded-lg border border-red-900 bg-red-950 px-3 py-2 text-sm text-red-200"></p>
+      <div id="maps-preview"
+           class="h-56 w-full overflow-hidden rounded-xl border border-zinc-800"
+           data-key="{{ screen.maps.google_maps_api_key }}"
+           data-lat="{{ screen.maps.default_map_lat }}"
+           data-lng="{{ screen.maps.default_map_lng }}"></div>
+    </div>
+    <script>
+      (function () {
+        const el = document.getElementById("maps-preview");
+        const err = document.getElementById("maps-preview-error");
+        if (!el) return;
+        const key = (el.dataset.key || "").trim();
+        const lat = Number(el.dataset.lat || 20.6767);
+        const lng = Number(el.dataset.lng || -103.3475);
+        if (!key) {
+          err.textContent = "Guarda una API Key para ver la vista previa del mapa.";
+          err.classList.remove("hidden");
+          return;
+        }
+        function showError(message) {
+          err.textContent = message;
+          err.classList.remove("hidden");
+        }
+        window.__ibistroMapsPreviewCb = function () {
+          try {
+            const map = new google.maps.Map(el, {
+              center: { lat: lat, lng: lng },
+              zoom: 14,
+              disableDefaultUI: true,
+              zoomControl: true,
+              styles: [
+                { elementType: "geometry", stylers: [{ color: "#1f1f1f" }] },
+                { elementType: "labels.text.fill", stylers: [{ color: "#d4d4d8" }] },
+                { elementType: "labels.text.stroke", stylers: [{ color: "#09090b" }] },
+                { featureType: "road", elementType: "geometry", stylers: [{ color: "#3f3f46" }] },
+                { featureType: "water", elementType: "geometry", stylers: [{ color: "#09090b" }] },
+              ],
+            });
+            new google.maps.Marker({ position: { lat: lat, lng: lng }, map: map });
+          } catch (e) {
+            showError("No se pudo inicializar el mapa. Revisa la API Key y las restricciones de Referer.");
+          }
+        };
+        window.gm_authFailure = function () {
+          showError("La API Key fue rechazada (InvalidKeyMapError o RefererNotAllowedMapError). Revisa Google Cloud Console.");
+        };
+        if (!document.getElementById("gmaps-admin-preview-script")) {
+          const script = document.createElement("script");
+          script.id = "gmaps-admin-preview-script";
+          script.async = true;
+          script.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(key) + "&callback=__ibistroMapsPreviewCb";
+          script.onerror = function () {
+            showError("No se pudo cargar Google Maps. Verifica la API Key.");
+          };
+          document.head.appendChild(script);
+        } else if (window.google && google.maps) {
+          window.__ibistroMapsPreviewCb();
+        }
+      })();
+    </script>
+  </section>
+
+  <section class="card rounded-xl p-5">
     <h1 class="mb-4 text-lg font-semibold">Categorías</h1>
     <form class="mb-4 grid gap-3 md:grid-cols-4" method="post" action="/admin/categories"
           hx-post="/admin/categories" hx-target="#admin-panel" hx-swap="outerHTML">

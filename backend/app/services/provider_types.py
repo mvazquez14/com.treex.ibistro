@@ -167,23 +167,47 @@ PROVIDER_TYPE_CONFIGS: dict[str, ProviderTypeConfig] = {
     ),
 }
 
-ALL_PROVIDER_TYPES = set(PROVIDER_TYPE_CONFIGS.keys())
+_CONFIG_CACHE: dict[str, ProviderTypeConfig] = dict(PROVIDER_TYPE_CONFIGS)
+
+ALL_PROVIDER_TYPES = set(_CONFIG_CACHE.keys())
 
 CAPACITY_PROVIDER_TYPES = {
     code
-    for code, config in PROVIDER_TYPE_CONFIGS.items()
+    for code, config in _CONFIG_CACHE.items()
     if config.requires_capacity
 }
 
 RECIPE_PROVIDER_TYPES = {
     code
-    for code, config in PROVIDER_TYPE_CONFIGS.items()
+    for code, config in _CONFIG_CACHE.items()
     if config.supports_recipes
 }
 
 
+def apply_config_cache(configs: dict[str, ProviderTypeConfig]) -> None:
+    """Replace in-memory provider-type rules after DB load/seed."""
+    global ALL_PROVIDER_TYPES, CAPACITY_PROVIDER_TYPES, RECIPE_PROVIDER_TYPES
+    if not configs:
+        return
+    _CONFIG_CACHE.clear()
+    _CONFIG_CACHE.update(configs)
+    ALL_PROVIDER_TYPES = set(_CONFIG_CACHE.keys())
+    CAPACITY_PROVIDER_TYPES = {
+        code for code, config in _CONFIG_CACHE.items() if config.requires_capacity
+    }
+    RECIPE_PROVIDER_TYPES = {
+        code for code, config in _CONFIG_CACHE.items() if config.supports_recipes
+    }
+
+
+def slugify_code(value: str) -> str:
+    cleaned = value.strip().lower().replace(" ", "_")
+    allowed = "abcdefghijklmnopqrstuvwxyz0123456789_-"
+    return "".join(ch for ch in cleaned if ch in allowed)[:80]
+
+
 def get_provider_config(code: str) -> ProviderTypeConfig | None:
-    return PROVIDER_TYPE_CONFIGS.get(code)
+    return _CONFIG_CACHE.get(code) or PROVIDER_TYPE_CONFIGS.get(code)
 
 
 def normalize_provider_types(values: list[str] | None) -> list[str]:
@@ -191,6 +215,8 @@ def normalize_provider_types(values: list[str] | None) -> list[str]:
     for value in values or []:
         key = value.strip()
         if key in ALL_PROVIDER_TYPES and key not in cleaned:
+            cleaned.append(key)
+        elif key in PROVIDER_TYPE_CONFIGS and key not in cleaned:
             cleaned.append(key)
     return cleaned or [ProviderType.CATERING.value]
 

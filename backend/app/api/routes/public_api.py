@@ -24,11 +24,17 @@ from app.schemas.restaurant import (
     PublicRestaurantMenu,
     RestaurantOrderRead,
 )
-from app.services import quoting, restaurant_menu, restaurant_orders
+from app.schemas.platform import MapsConfigOut
+from app.services import platform_settings, quoting, restaurant_menu, restaurant_orders
 from app.services.menu_photos import save_gallery_photo
 from app.templating import templates
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+
+@router.get("/maps-config", response_model=MapsConfigOut)
+async def public_maps_config(session: SessionDep) -> MapsConfigOut:
+    return await platform_settings.maps_config(session)
 
 
 def _event_date(value: str) -> date:

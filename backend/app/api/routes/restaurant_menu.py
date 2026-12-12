@@ -6,18 +6,18 @@ from app.api.deps import CurrentActiveTenant, SessionDep
 from app.schemas.catalog import MenuPhotoRead
 from app.schemas.restaurant import (
     AvailabilityIn,
+    ItemModifierGroupsIn,
     MenuCategoryIn,
     MenuCategoryRead,
     MenuCategoryUpdate,
     MenuItemIn,
     MenuItemRead,
     MenuItemUpdate,
-    VariantGroupIn,
-    VariantGroupRead,
-    VariantGroupUpdate,
-    VariantOptionIn,
-    VariantOptionRead,
-    VariantOptionUpdate,
+    ModifierGroupIn,
+    ModifierGroupRead,
+    ModifierGroupToggleIn,
+    ModifierGroupUpdate,
+    ModifierOptionRead,
 )
 from app.services import restaurant_menu
 from app.services.menu_photos import save_menu_photo
@@ -67,6 +67,85 @@ async def delete_category(
     restaurant_menu.require_restaurant(tenant)
     await restaurant_menu.delete_category(session, tenant.id, category_id)
     await session.commit()
+
+
+@router.get("/modifier-groups", response_model=list[ModifierGroupRead])
+async def list_modifier_groups(
+    session: SessionDep, tenant: CurrentActiveTenant
+) -> list[ModifierGroupRead]:
+    restaurant_menu.require_restaurant(tenant)
+    return await restaurant_menu.list_modifier_groups(session, tenant.id)
+
+
+@router.post(
+    "/modifier-groups",
+    response_model=ModifierGroupRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_modifier_group(
+    session: SessionDep, tenant: CurrentActiveTenant, data: ModifierGroupIn
+) -> ModifierGroupRead:
+    restaurant_menu.require_restaurant(tenant)
+    row = await restaurant_menu.create_modifier_group(session, tenant.id, data)
+    await session.commit()
+    return row
+
+
+@router.patch("/modifier-groups/{group_id}", response_model=ModifierGroupRead)
+async def update_modifier_group(
+    session: SessionDep,
+    tenant: CurrentActiveTenant,
+    group_id: UUID,
+    data: ModifierGroupUpdate,
+) -> ModifierGroupRead:
+    restaurant_menu.require_restaurant(tenant)
+    row = await restaurant_menu.update_modifier_group(
+        session, tenant.id, group_id, data
+    )
+    await session.commit()
+    return row
+
+
+@router.delete("/modifier-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_modifier_group(
+    session: SessionDep, tenant: CurrentActiveTenant, group_id: UUID
+) -> None:
+    restaurant_menu.require_restaurant(tenant)
+    await restaurant_menu.delete_modifier_group(session, tenant.id, group_id)
+    await session.commit()
+
+
+@router.patch("/modifier-groups/{group_id}/toggle", response_model=ModifierGroupRead)
+async def toggle_modifier_group(
+    session: SessionDep,
+    tenant: CurrentActiveTenant,
+    group_id: UUID,
+    data: ModifierGroupToggleIn,
+) -> ModifierGroupRead:
+    restaurant_menu.require_restaurant(tenant)
+    row = await restaurant_menu.toggle_modifier_group(
+        session, tenant.id, group_id, data.is_active
+    )
+    await session.commit()
+    return row
+
+
+@router.patch(
+    "/modifier-options/{option_id}/availability",
+    response_model=ModifierOptionRead,
+)
+async def set_option_availability(
+    session: SessionDep,
+    tenant: CurrentActiveTenant,
+    option_id: UUID,
+    data: AvailabilityIn,
+) -> ModifierOptionRead:
+    restaurant_menu.require_restaurant(tenant)
+    row = await restaurant_menu.set_option_availability(
+        session, tenant.id, option_id, data.is_available
+    )
+    await session.commit()
+    return row
 
 
 @router.get("/items", response_model=list[MenuItemRead])
@@ -136,90 +215,19 @@ async def set_availability(
     return row
 
 
-@router.post(
-    "/items/{item_id}/variant-groups",
-    response_model=VariantGroupRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_group(
+@router.put("/items/{item_id}/modifier-groups", response_model=MenuItemRead)
+async def set_item_modifier_groups(
     session: SessionDep,
     tenant: CurrentActiveTenant,
     item_id: UUID,
-    data: VariantGroupIn,
-) -> VariantGroupRead:
+    data: ItemModifierGroupsIn,
+) -> MenuItemRead:
     restaurant_menu.require_restaurant(tenant)
-    row = await restaurant_menu.create_variant_group(
+    row = await restaurant_menu.set_item_modifier_groups(
         session, tenant.id, item_id, data
     )
     await session.commit()
     return row
-
-
-@router.patch("/variant-groups/{group_id}", response_model=VariantGroupRead)
-async def update_group(
-    session: SessionDep,
-    tenant: CurrentActiveTenant,
-    group_id: UUID,
-    data: VariantGroupUpdate,
-) -> VariantGroupRead:
-    restaurant_menu.require_restaurant(tenant)
-    row = await restaurant_menu.update_variant_group(
-        session, tenant.id, group_id, data
-    )
-    await session.commit()
-    return row
-
-
-@router.delete("/variant-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_group(
-    session: SessionDep, tenant: CurrentActiveTenant, group_id: UUID
-) -> None:
-    restaurant_menu.require_restaurant(tenant)
-    await restaurant_menu.delete_variant_group(session, tenant.id, group_id)
-    await session.commit()
-
-
-@router.post(
-    "/variant-groups/{group_id}/options",
-    response_model=VariantOptionRead,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_option(
-    session: SessionDep,
-    tenant: CurrentActiveTenant,
-    group_id: UUID,
-    data: VariantOptionIn,
-) -> VariantOptionRead:
-    restaurant_menu.require_restaurant(tenant)
-    row = await restaurant_menu.create_variant_option(
-        session, tenant.id, group_id, data
-    )
-    await session.commit()
-    return row
-
-
-@router.patch("/variant-options/{option_id}", response_model=VariantOptionRead)
-async def update_option(
-    session: SessionDep,
-    tenant: CurrentActiveTenant,
-    option_id: UUID,
-    data: VariantOptionUpdate,
-) -> VariantOptionRead:
-    restaurant_menu.require_restaurant(tenant)
-    row = await restaurant_menu.update_variant_option(
-        session, tenant.id, option_id, data
-    )
-    await session.commit()
-    return row
-
-
-@router.delete("/variant-options/{option_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_option(
-    session: SessionDep, tenant: CurrentActiveTenant, option_id: UUID
-) -> None:
-    restaurant_menu.require_restaurant(tenant)
-    await restaurant_menu.delete_variant_option(session, tenant.id, option_id)
-    await session.commit()
 
 
 @router.post(

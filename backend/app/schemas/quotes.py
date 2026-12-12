@@ -68,6 +68,9 @@ class LandingPage(BaseModel):
     business_name: str
     rfc: str
     address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     logo_url: str | None
     categories: list[CategoryChip]
     tags: list[str]
@@ -144,6 +147,10 @@ class PublicProfile(BaseModel):
     slug: str
     business_name: str
     logo_url: str | None
+    address: str = ""
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     available: bool
     show_prices: bool
     message: str | None = None
@@ -203,6 +210,9 @@ class PublicQuoteIn(BaseModel):
     whatsapp_phone: str
     email: str | None = None
     venue_address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     special_requests: str | None = None
     selected_options: dict[UUID, list[UUID]] = Field(default_factory=dict)
     extras: list[QuoteExtraIn] = Field(default_factory=list)
@@ -331,6 +341,9 @@ class QuoteDetail(BaseModel):
     end_time: str = ""
     setup_time: str = ""
     venue_address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     guest_count: int
     waiters_count: int
     subtotal: Decimal

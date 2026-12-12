@@ -1113,7 +1113,16 @@ async def list_service_categories(
             )
         ]
     rows.sort(key=lambda row: row.name.lower())
-    return [CategoryRead(id=row.id, name=row.name, slug=row.slug) for row in rows]
+    return [
+        CategoryRead(
+            id=row.id,
+            name=row.name,
+            slug=row.slug,
+            provider_types=list(row.provider_types or [])
+            or ([row.provider_type] if row.provider_type else []),
+        )
+        for row in rows
+    ]
 
 
 async def _categories(session: AsyncSession) -> list[CategoryRead]:

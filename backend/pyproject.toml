@@ -22,6 +22,7 @@ dependencies = [
     "redis>=5.2.0,<7.0.0",
     "pwdlib[argon2,bcrypt]>=0.3.1",
     "reportlab>=5.1.0",
+    "pillow>=11.0.0",
 ]
 
 [dependency-groups]

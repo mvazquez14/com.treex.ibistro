@@ -188,31 +188,45 @@ class MenuItem(SQLModel, table=True):
     )
 
 
-class MenuItemVariantGroup(SQLModel, table=True):
-    __tablename__ = "menu_item_variant_group"
+class MenuModifierGroup(SQLModel, table=True):
+    """Reusable Uber Eats–style modifier group for restaurant carta items."""
+
+    __tablename__ = "menu_modifier_group"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, sa_column=uuid_pk())
     tenant_id: uuid.UUID = Field(sa_column=fk("tenant.id"))
-    menu_item_id: uuid.UUID = Field(sa_column=fk("menu_item.id", ondelete="CASCADE"))
     name: str = Field(max_length=255)
+    description: str = Field(default="", sa_column=text_column())
     min_selections: int = Field(
-        default=1, sa_column=Column(Integer, nullable=False, server_default="1")
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
     max_selections: int = Field(
         default=1, sa_column=Column(Integer, nullable=False, server_default="1")
+    )
+    allow_option_quantity: bool = Field(
+        default=False, sa_column=Column(Boolean, nullable=False, server_default="false")
+    )
+    max_quantity_per_option: int = Field(
+        default=1, sa_column=Column(Integer, nullable=False, server_default="1")
+    )
+    free_selections_limit: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    is_active: bool = Field(
+        default=True, sa_column=Column(Boolean, nullable=False, server_default="true")
     )
     display_order: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
 
 
-class MenuItemVariantOption(SQLModel, table=True):
-    __tablename__ = "menu_item_variant_option"
+class MenuModifierOption(SQLModel, table=True):
+    __tablename__ = "menu_modifier_option"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, sa_column=uuid_pk())
     tenant_id: uuid.UUID = Field(sa_column=fk("tenant.id"))
-    variant_group_id: uuid.UUID = Field(
-        sa_column=fk("menu_item_variant_group.id", ondelete="CASCADE")
+    modifier_group_id: uuid.UUID = Field(
+        sa_column=fk("menu_modifier_group.id", ondelete="CASCADE")
     )
     name: str = Field(max_length=255)
     price_delta: Decimal = Field(
@@ -224,6 +238,27 @@ class MenuItemVariantOption(SQLModel, table=True):
     )
     is_available: bool = Field(
         default=True, sa_column=Column(Boolean, nullable=False, server_default="true")
+    )
+    display_order: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+
+
+class MenuItemModifierLink(SQLModel, table=True):
+    __tablename__ = "menu_item_modifier_link"
+    __table_args__ = (
+        UniqueConstraint(
+            "menu_item_id",
+            "modifier_group_id",
+            name="uq_menu_item_modifier_link",
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, sa_column=uuid_pk())
+    tenant_id: uuid.UUID = Field(sa_column=fk("tenant.id"))
+    menu_item_id: uuid.UUID = Field(sa_column=fk("menu_item.id", ondelete="CASCADE"))
+    modifier_group_id: uuid.UUID = Field(
+        sa_column=fk("menu_modifier_group.id", ondelete="CASCADE")
     )
     display_order: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")

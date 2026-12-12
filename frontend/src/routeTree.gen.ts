@@ -12,11 +12,14 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LayoutRouteImport } from './routes/_layout'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
+import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutCalendarioRouteImport } from './routes/_layout/calendario'
+import { Route as LayoutCartaCategoriesRouteImport } from './routes/_layout/carta-categories'
 import { Route as LayoutEquipmentRouteImport } from './routes/_layout/equipment'
 import { Route as LayoutIngredientsRouteImport } from './routes/_layout/ingredients'
 import { Route as LayoutMenuRouteImport } from './routes/_layout/menu'
 import { Route as LayoutMenuCatalogRouteImport } from './routes/_layout/menu-catalog'
+import { Route as LayoutMenuModifiersRouteImport } from './routes/_layout/menu-modifiers'
 import { Route as LayoutOrdersRouteImport } from './routes/_layout/orders'
 import { Route as LayoutPosRouteImport } from './routes/_layout/pos'
 import { Route as LayoutQuotesRouteImport } from './routes/_layout/quotes'
@@ -25,6 +28,10 @@ import { Route as LayoutReservationsRouteImport } from './routes/_layout/reserva
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
 import { Route as LayoutSuppliersRouteImport } from './routes/_layout/suppliers'
 import { Route as LayoutWarehousesRouteImport } from './routes/_layout/warehouses'
+import { Route as LayoutAdminCategoriesRouteImport } from './routes/_layout/admin.categories'
+import { Route as LayoutAdminProviderTypesRouteImport } from './routes/_layout/admin.provider-types'
+import { Route as LayoutAdminSettingsRouteImport } from './routes/_layout/admin.settings'
+import { Route as LayoutAdminTenantsRouteImport } from './routes/_layout/admin.tenants'
 import { Route as LayoutEquipmentIndexRouteImport } from './routes/_layout/equipment.index'
 import { Route as LayoutEquipmentAssetIdRouteImport } from './routes/_layout/equipment.$assetId'
 import { Route as LayoutEquipmentRulesRouteImport } from './routes/_layout/equipment.rules'
@@ -65,9 +72,19 @@ const LayoutIndexRoute = LayoutIndexRouteImport.update({
   path: '/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAdminRoute = LayoutAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutCalendarioRoute = LayoutCalendarioRouteImport.update({
   id: '/calendario',
   path: '/calendario',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutCartaCategoriesRoute = LayoutCartaCategoriesRouteImport.update({
+  id: '/carta-categories',
+  path: '/carta-categories',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutEquipmentRoute = LayoutEquipmentRouteImport.update({
@@ -88,6 +105,11 @@ const LayoutMenuRoute = LayoutMenuRouteImport.update({
 const LayoutMenuCatalogRoute = LayoutMenuCatalogRouteImport.update({
   id: '/menu-catalog',
   path: '/menu-catalog',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutMenuModifiersRoute = LayoutMenuModifiersRouteImport.update({
+  id: '/menu-modifiers',
+  path: '/menu-modifiers',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutOrdersRoute = LayoutOrdersRouteImport.update({
@@ -129,6 +151,27 @@ const LayoutWarehousesRoute = LayoutWarehousesRouteImport.update({
   id: '/warehouses',
   path: '/warehouses',
   getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutAdminCategoriesRoute = LayoutAdminCategoriesRouteImport.update({
+  id: '/categories',
+  path: '/categories',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
+const LayoutAdminProviderTypesRoute =
+  LayoutAdminProviderTypesRouteImport.update({
+    id: '/provider-types',
+    path: '/provider-types',
+    getParentRoute: () => LayoutAdminRoute,
+  } as any)
+const LayoutAdminSettingsRoute = LayoutAdminSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => LayoutAdminRoute,
+} as any)
+const LayoutAdminTenantsRoute = LayoutAdminTenantsRouteImport.update({
+  id: '/tenants',
+  path: '/tenants',
+  getParentRoute: () => LayoutAdminRoute,
 } as any)
 const LayoutEquipmentIndexRoute = LayoutEquipmentIndexRouteImport.update({
   id: '/',
@@ -265,11 +308,14 @@ const LayoutMenuRecipesRecipeIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof LayoutIndexRoute
   '/onboarding': typeof OnboardingRoute
+  '/admin': typeof LayoutAdminRouteWithChildren
   '/calendario': typeof LayoutCalendarioRoute
+  '/carta-categories': typeof LayoutCartaCategoriesRoute
   '/equipment': typeof LayoutEquipmentRouteWithChildren
   '/ingredients': typeof LayoutIngredientsRouteWithChildren
   '/menu': typeof LayoutMenuRouteWithChildren
   '/menu-catalog': typeof LayoutMenuCatalogRoute
+  '/menu-modifiers': typeof LayoutMenuModifiersRoute
   '/orders': typeof LayoutOrdersRoute
   '/pos': typeof LayoutPosRoute
   '/quotes': typeof LayoutQuotesRouteWithChildren
@@ -278,6 +324,10 @@ export interface FileRoutesByFullPath {
   '/settings': typeof LayoutSettingsRoute
   '/suppliers': typeof LayoutSuppliersRouteWithChildren
   '/warehouses': typeof LayoutWarehousesRouteWithChildren
+  '/admin/categories': typeof LayoutAdminCategoriesRoute
+  '/admin/provider-types': typeof LayoutAdminProviderTypesRoute
+  '/admin/settings': typeof LayoutAdminSettingsRoute
+  '/admin/tenants': typeof LayoutAdminTenantsRoute
   '/equipment/$assetId': typeof LayoutEquipmentAssetIdRoute
   '/equipment/rules': typeof LayoutEquipmentRulesRoute
   '/ingredients/$ingredientId': typeof LayoutIngredientsIngredientIdRoute
@@ -306,13 +356,20 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
+  '/admin': typeof LayoutAdminRouteWithChildren
   '/calendario': typeof LayoutCalendarioRoute
+  '/carta-categories': typeof LayoutCartaCategoriesRoute
   '/menu-catalog': typeof LayoutMenuCatalogRoute
+  '/menu-modifiers': typeof LayoutMenuModifiersRoute
   '/orders': typeof LayoutOrdersRoute
   '/pos': typeof LayoutPosRoute
   '/reports': typeof LayoutReportsRoute
   '/settings': typeof LayoutSettingsRoute
   '/': typeof LayoutIndexRoute
+  '/admin/categories': typeof LayoutAdminCategoriesRoute
+  '/admin/provider-types': typeof LayoutAdminProviderTypesRoute
+  '/admin/settings': typeof LayoutAdminSettingsRoute
+  '/admin/tenants': typeof LayoutAdminTenantsRoute
   '/equipment/$assetId': typeof LayoutEquipmentAssetIdRoute
   '/equipment/rules': typeof LayoutEquipmentRulesRoute
   '/ingredients/$ingredientId': typeof LayoutIngredientsIngredientIdRoute
@@ -340,11 +397,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_layout': typeof LayoutRouteWithChildren
   '/onboarding': typeof OnboardingRoute
+  '/_layout/admin': typeof LayoutAdminRouteWithChildren
   '/_layout/calendario': typeof LayoutCalendarioRoute
+  '/_layout/carta-categories': typeof LayoutCartaCategoriesRoute
   '/_layout/equipment': typeof LayoutEquipmentRouteWithChildren
   '/_layout/ingredients': typeof LayoutIngredientsRouteWithChildren
   '/_layout/menu': typeof LayoutMenuRouteWithChildren
   '/_layout/menu-catalog': typeof LayoutMenuCatalogRoute
+  '/_layout/menu-modifiers': typeof LayoutMenuModifiersRoute
   '/_layout/orders': typeof LayoutOrdersRoute
   '/_layout/pos': typeof LayoutPosRoute
   '/_layout/quotes': typeof LayoutQuotesRouteWithChildren
@@ -354,6 +414,10 @@ export interface FileRoutesById {
   '/_layout/suppliers': typeof LayoutSuppliersRouteWithChildren
   '/_layout/warehouses': typeof LayoutWarehousesRouteWithChildren
   '/_layout/': typeof LayoutIndexRoute
+  '/_layout/admin/categories': typeof LayoutAdminCategoriesRoute
+  '/_layout/admin/provider-types': typeof LayoutAdminProviderTypesRoute
+  '/_layout/admin/settings': typeof LayoutAdminSettingsRoute
+  '/_layout/admin/tenants': typeof LayoutAdminTenantsRoute
   '/_layout/equipment/$assetId': typeof LayoutEquipmentAssetIdRoute
   '/_layout/equipment/rules': typeof LayoutEquipmentRulesRoute
   '/_layout/ingredients/$ingredientId': typeof LayoutIngredientsIngredientIdRoute
@@ -385,11 +449,14 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/onboarding'
+    | '/admin'
     | '/calendario'
+    | '/carta-categories'
     | '/equipment'
     | '/ingredients'
     | '/menu'
     | '/menu-catalog'
+    | '/menu-modifiers'
     | '/orders'
     | '/pos'
     | '/quotes'
@@ -398,6 +465,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/suppliers'
     | '/warehouses'
+    | '/admin/categories'
+    | '/admin/provider-types'
+    | '/admin/settings'
+    | '/admin/tenants'
     | '/equipment/$assetId'
     | '/equipment/rules'
     | '/ingredients/$ingredientId'
@@ -426,13 +497,20 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/onboarding'
+    | '/admin'
     | '/calendario'
+    | '/carta-categories'
     | '/menu-catalog'
+    | '/menu-modifiers'
     | '/orders'
     | '/pos'
     | '/reports'
     | '/settings'
     | '/'
+    | '/admin/categories'
+    | '/admin/provider-types'
+    | '/admin/settings'
+    | '/admin/tenants'
     | '/equipment/$assetId'
     | '/equipment/rules'
     | '/ingredients/$ingredientId'
@@ -459,11 +537,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_layout'
     | '/onboarding'
+    | '/_layout/admin'
     | '/_layout/calendario'
+    | '/_layout/carta-categories'
     | '/_layout/equipment'
     | '/_layout/ingredients'
     | '/_layout/menu'
     | '/_layout/menu-catalog'
+    | '/_layout/menu-modifiers'
     | '/_layout/orders'
     | '/_layout/pos'
     | '/_layout/quotes'
@@ -473,6 +554,10 @@ export interface FileRouteTypes {
     | '/_layout/suppliers'
     | '/_layout/warehouses'
     | '/_layout/'
+    | '/_layout/admin/categories'
+    | '/_layout/admin/provider-types'
+    | '/_layout/admin/settings'
+    | '/_layout/admin/tenants'
     | '/_layout/equipment/$assetId'
     | '/_layout/equipment/rules'
     | '/_layout/ingredients/$ingredientId'
@@ -528,11 +613,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/admin': {
+      id: '/_layout/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof LayoutAdminRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/calendario': {
       id: '/_layout/calendario'
       path: '/calendario'
       fullPath: '/calendario'
       preLoaderRoute: typeof LayoutCalendarioRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/carta-categories': {
+      id: '/_layout/carta-categories'
+      path: '/carta-categories'
+      fullPath: '/carta-categories'
+      preLoaderRoute: typeof LayoutCartaCategoriesRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/equipment': {
@@ -561,6 +660,13 @@ declare module '@tanstack/react-router' {
       path: '/menu-catalog'
       fullPath: '/menu-catalog'
       preLoaderRoute: typeof LayoutMenuCatalogRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/menu-modifiers': {
+      id: '/_layout/menu-modifiers'
+      path: '/menu-modifiers'
+      fullPath: '/menu-modifiers'
+      preLoaderRoute: typeof LayoutMenuModifiersRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/orders': {
@@ -618,6 +724,34 @@ declare module '@tanstack/react-router' {
       fullPath: '/warehouses'
       preLoaderRoute: typeof LayoutWarehousesRouteImport
       parentRoute: typeof LayoutRoute
+    }
+    '/_layout/admin/categories': {
+      id: '/_layout/admin/categories'
+      path: '/categories'
+      fullPath: '/admin/categories'
+      preLoaderRoute: typeof LayoutAdminCategoriesRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
+    '/_layout/admin/provider-types': {
+      id: '/_layout/admin/provider-types'
+      path: '/provider-types'
+      fullPath: '/admin/provider-types'
+      preLoaderRoute: typeof LayoutAdminProviderTypesRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
+    '/_layout/admin/settings': {
+      id: '/_layout/admin/settings'
+      path: '/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof LayoutAdminSettingsRouteImport
+      parentRoute: typeof LayoutAdminRoute
+    }
+    '/_layout/admin/tenants': {
+      id: '/_layout/admin/tenants'
+      path: '/tenants'
+      fullPath: '/admin/tenants'
+      preLoaderRoute: typeof LayoutAdminTenantsRouteImport
+      parentRoute: typeof LayoutAdminRoute
     }
     '/_layout/equipment/': {
       id: '/_layout/equipment/'
@@ -797,6 +931,24 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface LayoutAdminRouteChildren {
+  LayoutAdminCategoriesRoute: typeof LayoutAdminCategoriesRoute
+  LayoutAdminProviderTypesRoute: typeof LayoutAdminProviderTypesRoute
+  LayoutAdminSettingsRoute: typeof LayoutAdminSettingsRoute
+  LayoutAdminTenantsRoute: typeof LayoutAdminTenantsRoute
+}
+
+const LayoutAdminRouteChildren: LayoutAdminRouteChildren = {
+  LayoutAdminCategoriesRoute: LayoutAdminCategoriesRoute,
+  LayoutAdminProviderTypesRoute: LayoutAdminProviderTypesRoute,
+  LayoutAdminSettingsRoute: LayoutAdminSettingsRoute,
+  LayoutAdminTenantsRoute: LayoutAdminTenantsRoute,
+}
+
+const LayoutAdminRouteWithChildren = LayoutAdminRoute._addFileChildren(
+  LayoutAdminRouteChildren,
+)
+
 interface LayoutEquipmentRouteChildren {
   LayoutEquipmentAssetIdRoute: typeof LayoutEquipmentAssetIdRoute
   LayoutEquipmentRulesRoute: typeof LayoutEquipmentRulesRoute
@@ -942,11 +1094,14 @@ const LayoutWarehousesRouteWithChildren =
   LayoutWarehousesRoute._addFileChildren(LayoutWarehousesRouteChildren)
 
 interface LayoutRouteChildren {
+  LayoutAdminRoute: typeof LayoutAdminRouteWithChildren
   LayoutCalendarioRoute: typeof LayoutCalendarioRoute
+  LayoutCartaCategoriesRoute: typeof LayoutCartaCategoriesRoute
   LayoutEquipmentRoute: typeof LayoutEquipmentRouteWithChildren
   LayoutIngredientsRoute: typeof LayoutIngredientsRouteWithChildren
   LayoutMenuRoute: typeof LayoutMenuRouteWithChildren
   LayoutMenuCatalogRoute: typeof LayoutMenuCatalogRoute
+  LayoutMenuModifiersRoute: typeof LayoutMenuModifiersRoute
   LayoutOrdersRoute: typeof LayoutOrdersRoute
   LayoutPosRoute: typeof LayoutPosRoute
   LayoutQuotesRoute: typeof LayoutQuotesRouteWithChildren
@@ -959,11 +1114,14 @@ interface LayoutRouteChildren {
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
+  LayoutAdminRoute: LayoutAdminRouteWithChildren,
   LayoutCalendarioRoute: LayoutCalendarioRoute,
+  LayoutCartaCategoriesRoute: LayoutCartaCategoriesRoute,
   LayoutEquipmentRoute: LayoutEquipmentRouteWithChildren,
   LayoutIngredientsRoute: LayoutIngredientsRouteWithChildren,
   LayoutMenuRoute: LayoutMenuRouteWithChildren,
   LayoutMenuCatalogRoute: LayoutMenuCatalogRoute,
+  LayoutMenuModifiersRoute: LayoutMenuModifiersRoute,
   LayoutOrdersRoute: LayoutOrdersRoute,
   LayoutPosRoute: LayoutPosRoute,
   LayoutQuotesRoute: LayoutQuotesRouteWithChildren,

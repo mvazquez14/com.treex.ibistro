@@ -1,5 +1,13 @@
 {% extends "public/layout.html" %}
 {% block title %}Pedido {{ order.order_number }} · {{ page.business_name }}{% endblock %}
+{% block head %}
+<meta name="theme-color" content="#060604">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="{{ page.business_name }}">
+<link rel="manifest" href="/c/{{ page.slug }}/manifest.webmanifest">
+<link rel="apple-touch-icon" href="{{ page.logo_url or '/static/pwa/apple-touch-icon.png' }}">
+{% endblock %}
 {% block content %}
 <article class="mx-auto max-w-xl space-y-6" x-data="orderTrack({ token: {{ public_token | tojson }}, status: {{ status_value | tojson }}, paymentMethod: {{ payment_method_value | tojson }}, receiptUrl: {{ (order.receipt_file_url or '') | tojson }} })">
   <header class="card rounded-2xl border border-zinc-800/80 p-6 text-center">

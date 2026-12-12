@@ -4,21 +4,27 @@ import { useMemo, useState } from "react"
 import { toast } from "@heroui/react"
 
 import { api, jsonBody, money } from "@/api"
+import { AddressMapPicker } from "@/components/maps/AddressMapPicker"
 import { Button, Input } from "@/ui/controls"
 
 type Category = { id: string; name: string; is_active: boolean }
-type VariantOption = {
+type ModifierOption = {
   id: string
   name: string
   price_delta: string
   is_available: boolean
+  display_order?: number
 }
-type VariantGroup = {
+type ModifierGroup = {
   id: string
   name: string
+  description?: string
   min_selections: number
   max_selections: number
-  options: VariantOption[]
+  allow_option_quantity: boolean
+  max_quantity_per_option: number
+  free_selections_limit: number
+  options: ModifierOption[]
 }
 type MenuItem = {
   id: string
@@ -28,7 +34,7 @@ type MenuItem = {
   base_price: string
   is_available: boolean
   menu_category_id: string
-  variant_groups: VariantGroup[]
+  modifier_groups: ModifierGroup[]
 }
 type Zone = { id: string; zone_name: string; freight_cost: string }
 
@@ -44,8 +50,50 @@ type CartLine = {
     group_name: string
     option_id: string
     option_name: string
+    quantity: number
     price_delta: number
+    label: string
   }>
+}
+
+type QtyMap = Record<string, number>
+
+function groupQtyTotal(qtyMap: QtyMap): number {
+  return Object.values(qtyMap || {}).reduce((sum, value) => sum + Number(value || 0), 0)
+}
+
+function groupCharge(group: ModifierGroup, qtyMap: QtyMap): number {
+  const units: ModifierOption[] = []
+  for (const option of group.options || []) {
+    const qty = Number(qtyMap[option.id] || 0)
+    for (let index = 0; index < qty; index += 1) units.push(option)
+  }
+  let free = Math.max(0, group.free_selections_limit || 0)
+  let charge = 0
+  for (const option of units) {
+    if (free > 0) free -= 1
+    else charge += Number(option.price_delta || 0)
+  }
+  return charge
+}
+
+function groupHint(group: ModifierGroup): string {
+  const parts: string[] = []
+  if (group.min_selections === group.max_selections && group.min_selections > 0) {
+    parts.push(`Elige ${group.min_selections}`)
+  } else if (group.min_selections > 0) {
+    parts.push(`Elige ${group.min_selections}–${group.max_selections}`)
+  } else {
+    parts.push(`Elige hasta ${group.max_selections}`)
+  }
+  if (group.free_selections_limit > 0) {
+    parts.push(
+      group.free_selections_limit === 1
+        ? "Primera incluida sin costo"
+        : `${group.free_selections_limit} incluidas sin costo`,
+    )
+  }
+  return parts.join(" · ")
 }
 
 type Fulfillment = "delivery" | "pickup" | "dine_in"
@@ -60,6 +108,9 @@ export function RestaurantPosPage() {
   const [customerPhone, setCustomerPhone] = useState("")
   const [zoneId, setZoneId] = useState("")
   const [address, setAddress] = useState("")
+  const [latitude, setLatitude] = useState<number | null>(null)
+  const [longitude, setLongitude] = useState<number | null>(null)
+  const [placeId, setPlaceId] = useState<string | null>(null)
   const [scheduleMode, setScheduleMode] = useState<"now" | "later">("now")
   const [scheduleDate, setScheduleDate] = useState("")
   const [scheduleTime, setScheduleTime] = useState("")
@@ -67,7 +118,7 @@ export function RestaurantPosPage() {
   const [modalItem, setModalItem] = useState<MenuItem | null>(null)
   const [modalQty, setModalQty] = useState(1)
   const [modalNotes, setModalNotes] = useState("")
-  const [modalSelections, setModalSelections] = useState<Record<string, string[]>>({})
+  const [modalSelections, setModalSelections] = useState<Record<string, QtyMap>>({})
 
   const categories = useQuery({
     queryKey: ["restaurant-menu-categories"],
@@ -104,12 +155,12 @@ export function RestaurantPosPage() {
   const total = subtotal + deliveryFee + tax
 
   function openItem(item: MenuItem) {
-    if ((item.variant_groups || []).length) {
+    if ((item.modifier_groups || []).length) {
       setModalItem(item)
       setModalQty(1)
       setModalNotes("")
-      const selections: Record<string, string[]> = {}
-      for (const group of item.variant_groups) selections[group.id] = []
+      const selections: Record<string, QtyMap> = {}
+      for (const group of item.modifier_groups) selections[group.id] = {}
       setModalSelections(selections)
       return
     }
@@ -131,19 +182,16 @@ export function RestaurantPosPage() {
   function modalUnitPrice() {
     if (!modalItem) return 0
     let price = Number(modalItem.base_price)
-    for (const group of modalItem.variant_groups) {
-      for (const optionId of modalSelections[group.id] || []) {
-        const option = group.options.find((row) => row.id === optionId)
-        if (option) price += Number(option.price_delta)
-      }
+    for (const group of modalItem.modifier_groups) {
+      price += groupCharge(group, modalSelections[group.id] || {})
     }
     return price
   }
 
   function modalReady() {
     if (!modalItem) return false
-    return modalItem.variant_groups.every((group) => {
-      const count = (modalSelections[group.id] || []).length
+    return modalItem.modifier_groups.every((group) => {
+      const count = groupQtyTotal(modalSelections[group.id] || {})
       return count >= group.min_selections && count <= group.max_selections
     })
   }
@@ -151,16 +199,20 @@ export function RestaurantPosPage() {
   function confirmModal() {
     if (!modalItem || !modalReady()) return
     const variants: CartLine["variants"] = []
-    for (const group of modalItem.variant_groups) {
-      for (const optionId of modalSelections[group.id] || []) {
-        const option = group.options.find((row) => row.id === optionId)
-        if (!option) continue
+    for (const group of modalItem.modifier_groups) {
+      const qtyMap = modalSelections[group.id] || {}
+      for (const option of group.options) {
+        const quantity = Number(qtyMap[option.id] || 0)
+        if (quantity < 1) continue
+        const label = quantity > 1 ? `${quantity}x ${option.name}` : option.name
         variants.push({
           group_id: group.id,
           group_name: group.name,
           option_id: option.id,
           option_name: option.name,
+          quantity,
           price_delta: Number(option.price_delta),
+          label,
         })
       }
     }
@@ -176,15 +228,35 @@ export function RestaurantPosPage() {
     setModalItem(null)
   }
 
-  function toggleOption(group: VariantGroup, optionId: string) {
+  function setOptionQty(group: ModifierGroup, optionId: string, nextQty: number) {
     setModalSelections((current) => {
-      const selected = current[group.id] || []
-      if (group.max_selections <= 1) return { ...current, [group.id]: [optionId] }
-      if (selected.includes(optionId)) {
-        return { ...current, [group.id]: selected.filter((id) => id !== optionId) }
+      const qtyMap = { ...(current[group.id] || {}) }
+      const clamped = Math.max(0, nextQty)
+      if (!group.allow_option_quantity) {
+        if (group.max_selections <= 1) {
+          return { ...current, [group.id]: clamped > 0 ? { [optionId]: 1 } : {} }
+        }
+        const selected = Object.entries(qtyMap)
+          .filter(([, qty]) => qty > 0)
+          .map(([id]) => id)
+        if (clamped < 1) {
+          delete qtyMap[optionId]
+        } else if (!selected.includes(optionId) && selected.length >= group.max_selections) {
+          return current
+        } else {
+          qtyMap[optionId] = 1
+        }
+        return { ...current, [group.id]: qtyMap }
       }
-      if (selected.length >= group.max_selections) return current
-      return { ...current, [group.id]: [...selected, optionId] }
+      const others = groupQtyTotal(qtyMap) - Number(qtyMap[optionId] || 0)
+      const maxForOption = Math.min(
+        group.max_quantity_per_option || 1,
+        Math.max(0, group.max_selections - others),
+      )
+      const value = Math.min(clamped, maxForOption)
+      if (value < 1) delete qtyMap[optionId]
+      else qtyMap[optionId] = value
+      return { ...current, [group.id]: qtyMap }
     })
   }
 
@@ -223,6 +295,9 @@ export function RestaurantPosPage() {
           fulfillment_type: fulfillment,
           delivery_zone_id: fulfillment === "delivery" ? zoneId : null,
           delivery_address: fulfillment === "delivery" ? address.trim() : "",
+          latitude: fulfillment === "delivery" ? latitude : null,
+          longitude: fulfillment === "delivery" ? longitude : null,
+          place_id: fulfillment === "delivery" ? placeId : null,
           delivery_references: "",
           payment_method: paymentMethod,
           customer_notes: null,
@@ -233,14 +308,23 @@ export function RestaurantPosPage() {
             menu_item_id: line.menu_item_id,
             quantity: line.quantity,
             notes: line.notes || "",
-            groups: Object.values(
+            selected_modifiers: Object.values(
               line.variants.reduce<
-                Record<string, { group_id: string; option_ids: string[] }>
+                Record<
+                  string,
+                  {
+                    group_id: string
+                    selections: Array<{ option_id: string; quantity: number }>
+                  }
+                >
               >((acc, variant) => {
                 if (!acc[variant.group_id]) {
-                  acc[variant.group_id] = { group_id: variant.group_id, option_ids: [] }
+                  acc[variant.group_id] = { group_id: variant.group_id, selections: [] }
                 }
-                acc[variant.group_id].option_ids.push(variant.option_id)
+                acc[variant.group_id].selections.push({
+                  option_id: variant.option_id,
+                  quantity: variant.quantity || 1,
+                })
                 return acc
               }, {}),
             ),
@@ -328,7 +412,7 @@ export function RestaurantPosPage() {
               )}
               <p className="text-base font-semibold text-white">{item.name}</p>
               <p className="mt-1 text-sm tabular-nums text-accent">{money(item.base_price)}</p>
-              {(item.variant_groups || []).length ? (
+              {(item.modifier_groups || []).length ? (
                 <span className="mt-2 inline-flex rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent">
                   + opciones
                 </span>
@@ -392,11 +476,20 @@ export function RestaurantPosPage() {
                 ))}
               </select>
             </label>
-            <Input
-              variant="secondary"
+            <AddressMapPicker
               label="Dirección"
-              value={address}
-              onValueChange={(value) => setAddress(value)}
+              value={{
+                address,
+                latitude,
+                longitude,
+                place_id: placeId,
+              }}
+              onChange={(next) => {
+                setAddress(next.address)
+                setLatitude(next.latitude)
+                setLongitude(next.longitude)
+                setPlaceId(next.place_id)
+              }}
             />
           </>
         ) : null}
@@ -454,7 +547,7 @@ export function RestaurantPosPage() {
                       key={`${variant.group_id}-${variant.option_id}`}
                       className="text-xs text-zinc-400"
                     >
-                      {variant.group_name}: {variant.option_name}
+                      {variant.group_name}: {variant.label || variant.option_name}
                     </p>
                   ))}
                   {line.notes ? (
@@ -563,62 +656,124 @@ export function RestaurantPosPage() {
       </aside>
 
       {modalItem ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-800 bg-background-secondary p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-2xl font-semibold text-white">{modalItem.name}</h3>
-                <p className="text-sm tabular-nums text-accent">{money(modalUnitPrice())}</p>
+        <div className="fixed inset-0 z-50 flex items-end justify-center overflow-x-hidden bg-black/70 p-3 sm:items-center sm:p-4">
+          <div className="flex max-h-[85vh] w-full max-w-[min(28rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-background-secondary">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-zinc-800/80 px-5 py-4">
+              <div className="min-w-0">
+                <h3 className="break-words text-2xl font-semibold leading-tight text-white">
+                  {modalItem.name}
+                </h3>
+                <p className="mt-1 text-sm tabular-nums text-accent">{money(modalUnitPrice())}</p>
               </div>
               <button
                 type="button"
-                className="text-sm text-zinc-400"
+                className="shrink-0 rounded-full px-2 py-1 text-sm text-zinc-400 hover:text-white"
                 onClick={() => setModalItem(null)}
               >
                 Cerrar
               </button>
             </div>
-            <div className="mt-4 space-y-4">
-              {modalItem.variant_groups.map((group) => (
-                <div key={group.id}>
-                  <p className="text-sm font-medium text-zinc-200">
-                    {group.name}
-                    {group.min_selections > 0 ? " *" : ""}
-                  </p>
-                  <div className="mt-2 space-y-2">
-                    {group.options
-                      .filter((option) => option.is_available)
-                      .map((option) => {
-                        const selected = (modalSelections[group.id] || []).includes(option.id)
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-sm ${
-                              selected
-                                ? "border-accent bg-accent/10 text-white"
-                                : "border-zinc-800 text-zinc-300"
-                            }`}
-                            onClick={() => toggleOption(group, option.id)}
-                          >
-                            <span>{option.name}</span>
-                            <span className="tabular-nums">
-                              {Number(option.price_delta) > 0
-                                ? `+${money(option.price_delta)}`
-                                : ""}
-                            </span>
-                          </button>
-                        )
-                      })}
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-5 py-4">
+              {modalItem.modifier_groups.map((group) => {
+                const qtyMap = modalSelections[group.id] || {}
+                const total = groupQtyTotal(qtyMap)
+                return (
+                  <div key={group.id}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="break-words text-sm font-medium text-zinc-200">{group.name}</p>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          group.min_selections > 0
+                            ? "bg-accent text-accent-foreground"
+                            : "bg-[#FFAB63]/20 text-[#FFAB63]"
+                        }`}
+                      >
+                        {group.min_selections > 0 ? "Obligatorio" : "Opcional"}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-400">{groupHint(group)}</p>
+                    {group.description ? (
+                      <p className="mt-1 text-xs text-zinc-500">{group.description}</p>
+                    ) : null}
+                    <div className="mt-2 space-y-2">
+                      {group.options
+                        .filter((option) => option.is_available)
+                        .map((option) => {
+                          const qty = Number(qtyMap[option.id] || 0)
+                          const selected = qty > 0
+                          if (group.allow_option_quantity) {
+                            return (
+                              <div
+                                key={option.id}
+                                className={`flex w-full min-w-0 items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm ${
+                                  selected
+                                    ? "border-accent bg-accent/10 text-white"
+                                    : "border-zinc-800 text-zinc-300"
+                                }`}
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <p className="break-words">{option.name}</p>
+                                  {Number(option.price_delta) > 0 ? (
+                                    <p className="text-xs tabular-nums text-zinc-400">
+                                      +{money(option.price_delta)} c/u
+                                    </p>
+                                  ) : null}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <button
+                                    type="button"
+                                    className="rounded-full border border-zinc-700 p-1"
+                                    onClick={() => setOptionQty(group, option.id, qty - 1)}
+                                  >
+                                    <Minus width={14} height={14} />
+                                  </button>
+                                  <span className="w-5 text-center tabular-nums">{qty}</span>
+                                  <button
+                                    type="button"
+                                    className="rounded-full border border-zinc-700 p-1"
+                                    onClick={() => setOptionQty(group, option.id, qty + 1)}
+                                  >
+                                    <Plus width={14} height={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          }
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              className={`flex w-full min-w-0 items-start justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm ${
+                                selected
+                                  ? "border-accent bg-accent/10 text-white"
+                                  : "border-zinc-800 text-zinc-300"
+                              } ${
+                                !selected && total >= group.max_selections
+                                  ? "pointer-events-none opacity-40"
+                                  : ""
+                              }`}
+                              onClick={() => setOptionQty(group, option.id, selected ? 0 : 1)}
+                            >
+                              <span className="min-w-0 flex-1 break-words">{option.name}</span>
+                              <span className="shrink-0 tabular-nums">
+                                {Number(option.price_delta) > 0
+                                  ? `+${money(option.price_delta)}`
+                                  : ""}
+                              </span>
+                            </button>
+                          )
+                        })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
               <Input
-                variant="secondary"
                 label="Nota"
                 value={modalNotes}
                 onValueChange={(value) => setModalNotes(value)}
               />
+            </div>
+            <div className="shrink-0 space-y-3 border-t border-zinc-800/80 px-5 py-4">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -642,7 +797,7 @@ export function RestaurantPosPage() {
                 }`}
                 onPress={confirmModal}
               >
-                Agregar al carrito
+                Agregar al carrito • {money(modalUnitPrice() * modalQty)}
               </Button>
             </div>
           </div>

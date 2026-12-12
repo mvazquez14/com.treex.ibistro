@@ -55,6 +55,9 @@ class ReservationCard(BaseModel):
     customer_name: str
     customer_phone: str
     venue_address: str
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     event_date: date
     slot_label: str
     start_time: str = ""

@@ -1,13 +1,19 @@
-"""Store a menu image on the uploads volume."""
+"""Store menu, gallery, and logo images on the uploads volume."""
 
+from __future__ import annotations
+
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile, status
+from PIL import Image
 
 from app.core.config import settings
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_EDGE = 1600
+JPEG_QUALITY = 82
 _TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -68,6 +74,22 @@ async def _read_typed(
     return extension, payload
 
 
+def _normalize_image(payload: bytes, *, prefer_jpeg: bool = True) -> tuple[str, bytes]:
+    with Image.open(BytesIO(payload)) as image:
+        image.load()
+        if image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        elif image.mode == "L":
+            image = image.convert("RGB")
+        image.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
+        buffer = BytesIO()
+        if prefer_jpeg:
+            image.save(buffer, format="JPEG", quality=JPEG_QUALITY, optimize=True)
+            return ".jpg", buffer.getvalue()
+        image.save(buffer, format="WEBP", quality=JPEG_QUALITY, method=4)
+        return ".webp", buffer.getvalue()
+
+
 async def read_image(upload: UploadFile) -> tuple[str, bytes]:
     return await _read_typed(upload, _TYPES, _IMAGE_ERROR)
 
@@ -77,7 +99,8 @@ async def read_gallery_image(upload: UploadFile) -> tuple[str, bytes]:
 
 
 async def save_menu_photo(tenant_id: UUID, upload: UploadFile) -> str:
-    extension, payload = await read_image(upload)
+    _, payload = await read_image(upload)
+    extension, payload = _normalize_image(payload)
     folder = uploads_root() / "menu" / str(tenant_id)
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{uuid4()}{extension}"
@@ -88,7 +111,8 @@ async def save_menu_photo(tenant_id: UUID, upload: UploadFile) -> str:
 async def save_gallery_photo(
     tenant_id: UUID, upload: UploadFile, *, folder_name: str = "gallery"
 ) -> str:
-    extension, payload = await read_gallery_image(upload)
+    _, payload = await read_gallery_image(upload)
+    extension, payload = _normalize_image(payload)
     parts = [part for part in folder_name.replace("\\", "/").split("/") if part]
     folder = uploads_root()
     for part in parts:
@@ -110,7 +134,8 @@ def delete_upload(url: str | None) -> None:
 
 
 async def save_tenant_logo(tenant_id: UUID, upload: UploadFile) -> str:
-    extension, payload = await read_image(upload)
+    _, payload = await read_image(upload)
+    extension, payload = _normalize_image(payload)
     folder = uploads_root() / "logos"
     folder.mkdir(parents=True, exist_ok=True)
     for previous in folder.glob(f"{tenant_id}.*"):
