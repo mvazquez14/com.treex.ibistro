@@ -98,7 +98,17 @@ def default_mock_claims() -> dict[str, Any]:
             "logo_url": None,
             "has_active_plan": True,
         },
-        "subscription": {"plan": "ibistro", "status": "active", "valid_until": None},
+        "subscription": {
+            "plan": "ibistro",
+            "status": "active",
+            "valid_until": None,
+            "subscription_status": "active",
+            "grace_days_remaining": 0,
+            "past_due_amount": "0.00",
+            "currency": "MXN",
+            "has_operational_access": True,
+            "billing_action_url": None,
+        },
     }
 
 
@@ -192,6 +202,44 @@ def verify_nuna_jwt(
     return claims
 
 
+def subscription_fields_from_claims(claims: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Nuna SSO subscription claim (incl. 15-day grace fields)."""
+    raw = claims.get("subscription")
+    sub = raw if isinstance(raw, dict) else {}
+    legacy = str(sub.get("status") or "").strip().casefold()
+    status_value = str(sub.get("subscription_status") or "").strip().casefold()
+    if not status_value:
+        if legacy == "active":
+            status_value = "active"
+        elif legacy in {"past_due", "grace_period"}:
+            status_value = "grace_period"
+        else:
+            status_value = "suspended"
+    if "has_operational_access" in sub:
+        has_operational = bool(sub.get("has_operational_access"))
+    else:
+        has_operational = status_value in {"active", "grace_period"}
+    try:
+        grace_days = int(sub.get("grace_days_remaining") or 0)
+    except (TypeError, ValueError):
+        grace_days = 0
+    amount = str(sub.get("past_due_amount") or "0.00")
+    currency = str(sub.get("currency") or "MXN").upper()
+    billing_action_url = str(sub.get("billing_action_url") or "").strip() or None
+    return {
+        "subscription_status": status_value,
+        "grace_days_remaining": max(0, grace_days),
+        "past_due_amount": amount,
+        "currency": currency,
+        "has_operational_access": has_operational,
+        "billing_action_url": billing_action_url,
+        "plan": sub.get("plan"),
+        "valid_until": sub.get("valid_until"),
+        # Legacy: operable during grace so existing gates keep working.
+        "has_active_plan": has_operational,
+    }
+
+
 def organization_from_claims(claims: dict[str, Any]) -> dict[str, Any]:
     raw_org = claims.get("organization")
     org = raw_org if isinstance(raw_org, dict) else {}
@@ -216,16 +264,21 @@ def organization_from_claims(claims: dict[str, Any]) -> dict[str, Any]:
     if not business_name:
         business_name = "Proveedor"
     logo_url = org.get("logo_url", claims.get("logo_url"))
-    if "has_active_plan" in org:
+    membership = subscription_fields_from_claims(claims)
+    # Prefer explicit org flags only when membership claim is absent.
+    raw_sub = claims.get("subscription")
+    if isinstance(raw_sub, dict) and (
+        "subscription_status" in raw_sub
+        or "status" in raw_sub
+        or "has_operational_access" in raw_sub
+    ):
+        has_active_plan = bool(membership["has_active_plan"])
+    elif "has_active_plan" in org:
         has_active_plan = bool(org.get("has_active_plan"))
     elif "has_active_plan" in claims:
         has_active_plan = bool(claims.get("has_active_plan"))
     else:
-        subscription = claims.get("subscription")
-        subscription_status = ""
-        if isinstance(subscription, dict):
-            subscription_status = str(subscription.get("status") or "")
-        has_active_plan = subscription_status == "active"
+        has_active_plan = bool(membership["has_active_plan"])
     return {
         "nuna_org_id": nuna_org_id,
         "business_name": business_name,
@@ -235,6 +288,12 @@ def organization_from_claims(claims: dict[str, Any]) -> dict[str, Any]:
         "has_active_plan": has_active_plan,
         "is_superuser": bool(claims.get("is_superuser")),
         "email": str(claims.get("email") or ""),
+        "subscription_status": membership["subscription_status"],
+        "grace_days_remaining": membership["grace_days_remaining"],
+        "past_due_amount": membership["past_due_amount"],
+        "currency": membership["currency"],
+        "has_operational_access": membership["has_operational_access"],
+        "billing_action_url": membership["billing_action_url"],
     }
 
 
@@ -291,12 +350,23 @@ def nuna_login_redirect(return_to: str = "/dashboard") -> str:
     return f"{settings.NUNA_LOGIN_URL}?{query}"
 
 
-def read_session_claims(request: Request) -> dict[str, Any] | None:
+def read_session_token(request: Request) -> str | None:
     raw = request.cookies.get(settings.SESSION_COOKIE_NAME)
     if not raw:
         return None
     try:
-        return verify_nuna_jwt(decrypt_session(raw))
+        return decrypt_session(raw)
     except Exception:
         logger.debug("Ignoring unreadable Nuna session cookie", exc_info=True)
+        return None
+
+
+def read_session_claims(request: Request) -> dict[str, Any] | None:
+    token = read_session_token(request)
+    if not token:
+        return None
+    try:
+        return verify_nuna_jwt(token)
+    except Exception:
+        logger.debug("Ignoring invalid Nuna session token", exc_info=True)
         return None
