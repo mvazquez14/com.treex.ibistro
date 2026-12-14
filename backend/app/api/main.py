@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    billing,
     concierge,
     equipment,
     menu,
@@ -22,6 +23,7 @@ from app.api.routes import (
 api_router = APIRouter()
 api_router.include_router(utils.router)
 api_router.include_router(subscription.router)
+api_router.include_router(billing.router)
 api_router.include_router(operations.router)
 api_router.include_router(menu.router)
 api_router.include_router(restaurant_menu.router)

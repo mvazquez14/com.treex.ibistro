@@ -18,12 +18,20 @@ export class ApiError extends Error {
   }
 }
 
+export type SubscriptionStatus = "active" | "grace_period" | "suspended"
+
 export type Session = {
   authenticated: boolean
   email?: string
   business_name?: string
   slug?: string | null
   has_active_plan?: boolean
+  subscription_status?: SubscriptionStatus | string
+  grace_days_remaining?: number
+  past_due_amount?: string
+  currency?: string
+  has_operational_access?: boolean
+  billing_action_url?: string | null
   billing_url?: string
   logout_url?: string
   public_base_url?: string
@@ -34,6 +42,19 @@ export type Session = {
   provider_types?: ProviderType[]
   requires_recipes?: boolean
   security_deposit_amount?: number
+}
+
+export type MembershipPublic = {
+  subscription_status: SubscriptionStatus | string
+  grace_days_remaining: number
+  past_due_amount: string
+  currency: string
+  period_end?: string | null
+  plan_name?: string | null
+  plan_code?: string | null
+  app_slug: string
+  billing_action_url: string
+  has_operational_access: boolean
 }
 
 type Json = Record<string, unknown> | unknown[] | undefined
@@ -72,6 +93,25 @@ export async function getSession(): Promise<Session> {
     throw new ApiError(response.status, "No se pudo leer la sesión")
   }
   return (await response.json()) as Session
+}
+
+export function fetchMembership(appSlug = "ibistro"): Promise<MembershipPublic> {
+  return api<MembershipPublic>(
+    `/billing/membership?app_slug=${encodeURIComponent(appSlug)}`,
+  )
+}
+
+export function resolvePaymentSession(body: {
+  app_slug?: string
+  return_url: string
+}): Promise<{ url: string }> {
+  return api<{ url: string }>("/billing/resolve-payment-session", {
+    method: "POST",
+    body: JSON.stringify({
+      app_slug: body.app_slug || "ibistro",
+      return_url: body.return_url,
+    }),
+  })
 }
 
 export function money(value: string | number | null | undefined): string {

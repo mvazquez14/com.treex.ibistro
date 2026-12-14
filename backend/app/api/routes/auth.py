@@ -93,6 +93,11 @@ async def nuna_session(request: Request, session: SessionDep) -> JSONResponse:
     logout_query = urlencode(
         {"post_logout_redirect_uri": settings.NUNA_POST_LOGOUT_REDIRECT_URI}
     )
+    has_active = (
+        tenant.has_active_plan if tenant is not None else bool(org["has_active_plan"])
+    )
+    # Prefer claim-based operational access (includes grace period).
+    has_operational = bool(org.get("has_operational_access", has_active))
     return JSONResponse(
         {
             "authenticated": True,
@@ -100,9 +105,15 @@ async def nuna_session(request: Request, session: SessionDep) -> JSONResponse:
             "email": org["email"],
             "business_name": tenant.business_name if tenant else org["business_name"],
             "slug": tenant.slug if tenant else None,
-            "has_active_plan": tenant.has_active_plan
-            if tenant
-            else org["has_active_plan"],
+            "has_active_plan": has_operational,
+            "subscription_status": org.get("subscription_status") or (
+                "active" if has_operational else "suspended"
+            ),
+            "grace_days_remaining": int(org.get("grace_days_remaining") or 0),
+            "past_due_amount": str(org.get("past_due_amount") or "0.00"),
+            "currency": str(org.get("currency") or "MXN"),
+            "has_operational_access": has_operational,
+            "billing_action_url": org.get("billing_action_url"),
             "is_superuser": org["is_superuser"],
             "billing_url": settings.NUNA_BILLING_URL,
             "logout_url": f"{settings.NUNA_LOGOUT_URL}?{logout_query}",
