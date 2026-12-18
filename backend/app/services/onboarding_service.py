@@ -110,6 +110,14 @@ async def complete_onboarding(
     provider_types: list[str] | None = None,
     requires_recipes: bool | None = None,
     security_deposit_amount: Decimal = Decimal("0.00"),
+    address_line1: str | None = None,
+    address_line2: str | None = None,
+    neighborhood: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = "México",
+    address_notes: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
     place_id: str | None = None,
@@ -127,7 +135,31 @@ async def complete_onboarding(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="El RFC no es válido",
         )
-    cleaned_address = address.strip()
+    from app.services.address_format import (
+        apply_structured_fields,
+        from_mapping,
+        resolve_flat_address,
+    )
+
+    structured = from_mapping(
+        {
+            "formatted_address": address,
+            "address_line1": address_line1,
+            "address_line2": address_line2,
+            "neighborhood": neighborhood,
+            "city": city,
+            "state": state,
+            "postal_code": postal_code,
+            "country": country,
+            "address_notes": address_notes,
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_id": place_id,
+        }
+    )
+    cleaned_address = resolve_flat_address(
+        structured=structured, explicit_flat=address
+    )
     if not cleaned_address:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -189,9 +221,7 @@ async def complete_onboarding(
     tenant.slug = slug
     tenant.rfc = cleaned_rfc
     tenant.address = cleaned_address
-    tenant.latitude = latitude
-    tenant.longitude = longitude
-    tenant.place_id = (place_id or "").strip() or None
+    apply_structured_fields(tenant, structured)
     tenant.logo_url = logo_url
     tenant.whatsapp_phone = whatsapp
     tenant.contact_phone = contact
@@ -283,12 +313,44 @@ async def update_business_profile(
     requires_recipes: bool = True,
     security_deposit_amount: float = 0,
     category_tags: list[str] | None = None,
+    address_line1: str | None = None,
+    address_line2: str | None = None,
+    neighborhood: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = "México",
+    address_notes: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
     place_id: str | None = None,
 ) -> Tenant:
     """Update the operational profile without reopening the trial."""
-    cleaned_address = address.strip()
+    from app.services.address_format import (
+        apply_structured_fields,
+        from_mapping,
+        resolve_flat_address,
+    )
+
+    structured = from_mapping(
+        {
+            "formatted_address": address,
+            "address_line1": address_line1,
+            "address_line2": address_line2,
+            "neighborhood": neighborhood,
+            "city": city,
+            "state": state,
+            "postal_code": postal_code,
+            "country": country,
+            "address_notes": address_notes,
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_id": place_id,
+        }
+    )
+    cleaned_address = resolve_flat_address(
+        structured=structured, explicit_flat=address
+    )
     if not cleaned_address:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -320,9 +382,7 @@ async def update_business_profile(
     if conflict:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=conflict)
     tenant.address = cleaned_address
-    tenant.latitude = latitude
-    tenant.longitude = longitude
-    tenant.place_id = (place_id or "").strip() or None
+    apply_structured_fields(tenant, structured)
     tenant.whatsapp_phone = whatsapp
     tenant.contact_phone = contact
     selected_provider_types = normalize_provider_types(provider_types)

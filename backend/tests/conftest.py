@@ -31,6 +31,7 @@ def _complete_onboarding_after_login(monkeypatch: pytest.MonkeyPatch) -> None:
     async def wrapped(*, session: object, claims: dict[str, object]) -> object:
         tenant = await upsert_tenant_from_claims(session=session, claims=claims)  # type: ignore[arg-type]
         tenant.onboarding_completed = True
+        tenant.tutorial_completed = True
         session.add(tenant)  # type: ignore[attr-defined]
         await session.commit()  # type: ignore[attr-defined]
         return tenant

@@ -65,11 +65,79 @@
       return "https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng
     }
 
-    function reverseGeocode(geocoder, latLng, done) {
+    function componentMap(components) {
+      var byType = {}
+      ;(components || []).forEach(function (component) {
+        var longName = (component.long_name || "").trim()
+        ;(component.types || []).forEach(function (typeName) {
+          if (!byType[typeName] && longName) byType[typeName] = longName
+        })
+      })
+      return byType
+    }
+
+    function formatOneLine(parts) {
+      var street = (parts.address_line1 || "").trim()
+      var interior = (parts.address_line2 || "").trim()
+      var line1 = street && interior ? street + ", " + interior : street || interior
+      var chunks = [
+        line1,
+        (parts.neighborhood || "").trim(),
+        (parts.city || "").trim(),
+        (parts.state || "").trim(),
+        (parts.postal_code || "").trim(),
+      ].filter(Boolean)
+      var line = chunks.join(", ")
+      var country = (parts.country || "México").trim()
+      if (line && country && line.toLowerCase().indexOf(country.toLowerCase()) === -1) {
+        line = line + ", " + country
+      }
+      return (line || parts.formatted_address || parts.address || "").slice(0, 500)
+    }
+
+    function parseComponents(components, meta) {
+      meta = meta || {}
+      var byType = componentMap(components)
+      var route = byType.route || ""
+      var streetNumber = byType.street_number || ""
+      var address_line1 =
+        route && streetNumber ? route + " " + streetNumber : route || streetNumber
+      var next = {
+        address_line1: address_line1,
+        address_line2: meta.address_line2 || "",
+        neighborhood:
+          byType.sublocality_level_1 || byType.neighborhood || byType.sublocality || "",
+        city: byType.locality || byType.administrative_area_level_2 || "",
+        state: byType.administrative_area_level_1 || "",
+        postal_code: byType.postal_code || "",
+        country: byType.country || "México",
+        address_notes: meta.address_notes || "",
+        latitude: meta.latitude != null ? meta.latitude : null,
+        longitude: meta.longitude != null ? meta.longitude : null,
+        place_id: meta.place_id || null,
+        formatted_address: "",
+        address: "",
+      }
+      next.formatted_address =
+        formatOneLine(next) || meta.formatted_address || meta.address || ""
+      next.address = next.formatted_address
+      return next
+    }
+
+    function reverseGeocode(geocoder, latLng, done, notes) {
       geocoder.geocode({ location: latLng }, function (results, status) {
         if (status !== "OK" || !results || !results[0]) {
           done({
             address: latLng.lat().toFixed(5) + ", " + latLng.lng().toFixed(5),
+            formatted_address: latLng.lat().toFixed(5) + ", " + latLng.lng().toFixed(5),
+            address_line1: "",
+            address_line2: "",
+            neighborhood: "",
+            city: "",
+            state: "",
+            postal_code: "",
+            country: "México",
+            address_notes: notes || "",
             latitude: latLng.lat(),
             longitude: latLng.lng(),
             place_id: null,
@@ -77,12 +145,15 @@
           return
         }
         var place = results[0]
-        done({
-          address: place.formatted_address || "",
-          latitude: latLng.lat(),
-          longitude: latLng.lng(),
-          place_id: place.place_id || null,
-        })
+        done(
+          parseComponents(place.address_components, {
+            formatted_address: place.formatted_address || "",
+            latitude: latLng.lat(),
+            longitude: latLng.lng(),
+            place_id: place.place_id || null,
+            address_notes: notes || "",
+          }),
+        )
       })
     }
 
@@ -112,7 +183,7 @@
       var sessionToken = new google.maps.places.AutocompleteSessionToken()
       var autocomplete = new google.maps.places.Autocomplete(input, {
         componentRestrictions: { country: "mx" },
-        fields: ["formatted_address", "geometry", "place_id", "name"],
+        fields: ["formatted_address", "geometry", "place_id", "name", "address_components"],
         sessionToken: sessionToken,
       })
       autocomplete.bindTo("bounds", map)
@@ -123,23 +194,26 @@
         map.setCenter(loc)
         map.setZoom(16)
         marker.setPosition(loc)
-        onChange({
-          address: place.formatted_address || place.name || input.value,
-          latitude: loc.lat(),
-          longitude: loc.lng(),
-          place_id: place.place_id || null,
-        })
+        onChange(
+          parseComponents(place.address_components, {
+            formatted_address: place.formatted_address || place.name || input.value,
+            latitude: loc.lat(),
+            longitude: loc.lng(),
+            place_id: place.place_id || null,
+            address_notes: options.notes || "",
+          }),
+        )
         sessionToken = new google.maps.places.AutocompleteSessionToken()
         autocomplete.setOptions({ sessionToken: sessionToken })
       })
       map.addListener("click", function (event) {
         if (!event.latLng) return
         marker.setPosition(event.latLng)
-        reverseGeocode(geocoder, event.latLng, onChange)
+        reverseGeocode(geocoder, event.latLng, onChange, options.notes || "")
       })
       marker.addListener("dragend", function (event) {
         if (!event.latLng) return
-        reverseGeocode(geocoder, event.latLng, onChange)
+        reverseGeocode(geocoder, event.latLng, onChange, options.notes || "")
       })
       return {
         useMyLocation: function (onError) {
@@ -153,7 +227,7 @@
               map.setCenter(latLng)
               map.setZoom(16)
               marker.setPosition(latLng)
-              reverseGeocode(geocoder, latLng, onChange)
+              reverseGeocode(geocoder, latLng, onChange, options.notes || "")
             },
             function () {
               if (onError) onError("No se pudo obtener tu ubicación")
@@ -196,12 +270,36 @@
     initial = initial || {}
     return {
       address: initial.address || "",
+      formatted_address: initial.formatted_address || initial.address || "",
+      address_line1: initial.address_line1 || "",
+      address_line2: initial.address_line2 || "",
+      neighborhood: initial.neighborhood || "",
+      city: initial.city || "",
+      state: initial.state || "",
+      postal_code: initial.postal_code || "",
+      country: initial.country || "México",
+      address_notes: initial.address_notes || "",
       latitude: initial.latitude != null ? initial.latitude : null,
       longitude: initial.longitude != null ? initial.longitude : null,
       place_id: initial.place_id || null,
       enabled: false,
       error: "",
       _ctl: null,
+      applyStructured(next) {
+        this.address = next.address || next.formatted_address || this.address
+        this.formatted_address = next.formatted_address || next.address || ""
+        this.address_line1 = next.address_line1 || ""
+        this.address_line2 = next.address_line2 || this.address_line2 || ""
+        this.neighborhood = next.neighborhood || ""
+        this.city = next.city || ""
+        this.state = next.state || ""
+        this.postal_code = next.postal_code || ""
+        this.country = next.country || "México"
+        if (next.address_notes != null) this.address_notes = next.address_notes
+        this.latitude = next.latitude
+        this.longitude = next.longitude
+        this.place_id = next.place_id
+      },
       async init() {
         var config = await window.IbistroMaps.fetchConfig()
         this.enabled = !!(config && config.enabled && config.google_maps_api_key)
@@ -213,15 +311,13 @@
             input: this.$refs.input,
             mapEl: this.$refs.map,
             defaults: config,
+            notes: this.address_notes,
             initial: {
               latitude: this.latitude,
               longitude: this.longitude,
             },
             onChange: function (next) {
-              self.address = next.address
-              self.latitude = next.latitude
-              self.longitude = next.longitude
-              self.place_id = next.place_id
+              self.applyStructured(next)
               self.error = ""
               if (typeof self.onPicked === "function") self.onPicked(next)
             },
@@ -323,6 +419,13 @@
       fulfillment: "pickup",
       deliveryZoneId: "",
       deliveryAddress: "",
+      deliveryAddressLine1: "",
+      deliveryAddressLine2: "",
+      deliveryNeighborhood: "",
+      deliveryCity: "",
+      deliveryState: "",
+      deliveryPostalCode: "",
+      deliveryCountry: "México",
       deliveryLatitude: null,
       deliveryLongitude: null,
       deliveryPlaceId: null,
@@ -371,12 +474,21 @@
             input: this.$refs.deliveryInput,
             mapEl: this.$refs.deliveryMap,
             defaults: maps,
+            notes: this.deliveryReferences,
             initial: {
               latitude: this.deliveryLatitude,
               longitude: this.deliveryLongitude,
             },
             onChange: function (next) {
-              self.deliveryAddress = next.address
+              self.deliveryAddress = next.address || next.formatted_address || ""
+              self.deliveryAddressLine1 = next.address_line1 || ""
+              self.deliveryAddressLine2 = next.address_line2 || self.deliveryAddressLine2 || ""
+              self.deliveryNeighborhood = next.neighborhood || ""
+              self.deliveryCity = next.city || ""
+              self.deliveryState = next.state || ""
+              self.deliveryPostalCode = next.postal_code || ""
+              self.deliveryCountry = next.country || "México"
+              if (next.address_notes) self.deliveryReferences = next.address_notes
               self.deliveryLatitude = next.latitude
               self.deliveryLongitude = next.longitude
               self.deliveryPlaceId = next.place_id
@@ -589,6 +701,14 @@
             fulfillment_type: this.fulfillment,
             delivery_zone_id: this.fulfillment === "delivery" ? this.deliveryZoneId : null,
             delivery_address: this.fulfillment === "delivery" ? this.deliveryAddress.trim() : "",
+            address_line1: this.fulfillment === "delivery" ? this.deliveryAddressLine1 : null,
+            address_line2: this.fulfillment === "delivery" ? this.deliveryAddressLine2 : null,
+            neighborhood: this.fulfillment === "delivery" ? this.deliveryNeighborhood : null,
+            city: this.fulfillment === "delivery" ? this.deliveryCity : null,
+            state: this.fulfillment === "delivery" ? this.deliveryState : null,
+            postal_code: this.fulfillment === "delivery" ? this.deliveryPostalCode : null,
+            country: this.fulfillment === "delivery" ? this.deliveryCountry || "México" : null,
+            address_notes: this.fulfillment === "delivery" ? this.deliveryReferences.trim() : null,
             latitude: this.fulfillment === "delivery" ? this.deliveryLatitude : null,
             longitude: this.fulfillment === "delivery" ? this.deliveryLongitude : null,
             place_id: this.fulfillment === "delivery" ? this.deliveryPlaceId : null,
@@ -1030,12 +1150,12 @@
                   </template>
                 </select>
               </label>
-              <label class="block text-sm">Dirección
+              <label class="block text-sm">Buscar dirección
                 <input
                   class="mt-1"
                   x-ref="deliveryInput"
                   x-model="deliveryAddress"
-                  placeholder="Calle, número, colonia"
+                  placeholder="Calle, colonia o lugar"
                 >
               </label>
               <div
@@ -1043,9 +1163,29 @@
                 class="h-56 w-full overflow-hidden rounded-xl border border-zinc-800/80"
                 x-show="deliveryMapsEnabled"
               ></div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block text-sm">Calle y número
+                  <input class="mt-1" x-model="deliveryAddressLine1" placeholder="Av. México 1234">
+                </label>
+                <label class="block text-sm">Interior / Depto
+                  <input class="mt-1" x-model="deliveryAddressLine2" placeholder="Opcional">
+                </label>
+                <label class="block text-sm">Colonia
+                  <input class="mt-1" x-model="deliveryNeighborhood">
+                </label>
+                <label class="block text-sm">Ciudad
+                  <input class="mt-1" x-model="deliveryCity">
+                </label>
+                <label class="block text-sm">Estado
+                  <input class="mt-1" x-model="deliveryState">
+                </label>
+                <label class="block text-sm">Código postal
+                  <input class="mt-1" x-model="deliveryPostalCode">
+                </label>
+              </div>
               <div class="flex flex-wrap gap-2" x-show="deliveryMapsEnabled">
                 <button type="button" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm" @click="useDeliveryLocation()">
-                  Usar mi ubicación actual
+                  Usar mi ubicación
                 </button>
                 <a
                   class="inline-flex items-center rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-200"
@@ -1053,11 +1193,11 @@
                   :href="'https://www.google.com/maps/search/?api=1&query=' + deliveryLatitude + ',' + deliveryLongitude"
                   target="_blank"
                   rel="noreferrer"
-                >Abrir en Google Maps</a>
+                >Abrir en Google Maps ↗</a>
               </div>
               <p class="text-sm text-[#D7376E]" x-show="deliveryMapError" x-text="deliveryMapError"></p>
-              <label class="block text-sm">Referencias
-                <input class="mt-1" x-model="deliveryReferences" placeholder="Entre calles, color de fachada…">
+              <label class="block text-sm">Notas / Referencias de llegada
+                <textarea class="mt-1" rows="2" x-model="deliveryReferences" placeholder="Ej. Casa con reja blanca, tocar timbre 3"></textarea>
               </label>
             </div>
           </template>
@@ -1323,21 +1463,52 @@
         <label class="block text-sm font-medium text-zinc-200">WhatsApp / Teléfono<input name="phone" x-model="phone" placeholder="+523312345678" required></label>
         <input type="hidden" name="whatsapp_phone" :value="phone">
         <label class="block text-sm font-medium text-zinc-200">Correo electrónico<input name="email" type="email"></label>
-        <div class="space-y-2" x-data="addressMapPicker({})" x-init="init()">
-          <label class="block text-sm font-medium text-zinc-200">Dirección o colonia del evento
-            <input name="venue_address" x-ref="input" x-model="address" required placeholder="Calle, número, colonia">
+        <div class="space-y-3" x-data="addressMapPicker({})" x-init="init()">
+          <label class="block text-sm font-medium text-zinc-200">Buscar dirección del evento
+            <input name="venue_address" x-ref="input" x-model="address" required placeholder="Calle, colonia o lugar">
           </label>
           <input type="hidden" name="latitude" :value="latitude != null ? latitude : ''">
           <input type="hidden" name="longitude" :value="longitude != null ? longitude : ''">
           <input type="hidden" name="place_id" :value="place_id || ''">
+          <input type="hidden" name="address_line1" :value="address_line1">
+          <input type="hidden" name="address_line2" :value="address_line2">
+          <input type="hidden" name="neighborhood" :value="neighborhood">
+          <input type="hidden" name="city" :value="city">
+          <input type="hidden" name="state" :value="state">
+          <input type="hidden" name="postal_code" :value="postal_code">
+          <input type="hidden" name="country" :value="country || 'México'">
+          <input type="hidden" name="address_notes" :value="address_notes">
           <div
             x-ref="map"
             class="h-56 w-full overflow-hidden rounded-xl border border-zinc-800/80"
             x-show="enabled"
           ></div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-sm font-medium text-zinc-200">Calle y número
+              <input class="mt-1" x-model="address_line1" placeholder="Av. México 1234">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Interior / Depto
+              <input class="mt-1" x-model="address_line2" placeholder="Opcional">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Colonia
+              <input class="mt-1" x-model="neighborhood">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Ciudad
+              <input class="mt-1" x-model="city">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Estado
+              <input class="mt-1" x-model="state">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Código postal
+              <input class="mt-1" x-model="postal_code">
+            </label>
+          </div>
+          <label class="block text-sm font-medium text-zinc-200">Notas / Referencias de llegada
+            <textarea class="mt-1" rows="2" x-model="address_notes" placeholder="Ej. Casa con reja blanca, tocar timbre 3"></textarea>
+          </label>
           <div class="flex flex-wrap gap-2" x-show="enabled">
             <button type="button" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm" @click="useMyLocation()">
-              Usar mi ubicación actual
+              Usar mi ubicación
             </button>
             <a
               class="inline-flex items-center rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-200"
@@ -1345,7 +1516,9 @@
               :href="'https://www.google.com/maps/search/?api=1&query=' + latitude + ',' + longitude"
               target="_blank"
               rel="noreferrer"
-            >Abrir en Google Maps</a>
+            >Abrir en Google Maps ↗</a>
+            <span class="text-sm tabular-nums text-zinc-400" x-show="latitude != null && longitude != null"
+              x-text="Number(latitude).toFixed(6) + ', ' + Number(longitude).toFixed(6)"></span>
           </div>
           <p class="text-sm text-[#D7376E]" x-show="error" x-text="error"></p>
         </div>

@@ -29,7 +29,7 @@ import { NotificationBell } from "@/components/shell/Notifications"
 import { PwaInstallButton } from "@/components/shell/PwaInstallButton"
 import { Button, Input } from "@/ui/controls"
 
-type Item = { to: string; label: string; icon: ReactNode }
+type Item = { to: string; label: string; icon: ReactNode; tour?: string }
 
 const EVENT_GIROS = new Set([
   "catering",
@@ -47,6 +47,11 @@ export function isPureRestaurant(providerTypes: string[]): boolean {
   return types.includes("restaurant") && !types.some((type) => EVENT_GIROS.has(type))
 }
 
+function withFirstTour(items: Item[], tour: string): Item[] {
+  if (!items.length) return items
+  return items.map((item, index) => (index === 0 ? { ...item, tour } : item))
+}
+
 function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: string; items: Item[] }[] {
   const hasCatering = providerTypes.includes("catering")
   const hasRestaurant = providerTypes.includes("restaurant")
@@ -57,18 +62,68 @@ function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: 
   const extrasLabel = venue ? "Servicios adicionales" : "Adicionales / Extras"
   const resourcesLabel = venue ? "Mobiliario e instalaciones" : "Inventario y equipo"
   const operationItems: Item[] = [
-    { to: "/calendario", label: "Calendario", icon: <Calendar width={18} height={18} /> },
+    { to: "/calendario", label: "Calendario", icon: <Calendar width={18} height={18} />, tour: "calendar" },
     ...(!pureRestaurant
       ? [
           { to: "/reservations", label: "Reservaciones", icon: <ListUl width={18} height={18} /> },
-          { to: "/quotes", label: "Cotizaciones", icon: <FileText width={18} height={18} /> },
+          {
+            to: "/quotes",
+            label: "Cotizaciones",
+            icon: <FileText width={18} height={18} />,
+            ...(hasRestaurant ? {} : { tour: "operations" }),
+          },
         ]
       : []),
     ...(hasRestaurant
-      ? [{ to: "/orders", label: "Pedidos en Vivo", icon: <ShoppingBag width={18} height={18} /> }]
+      ? [
+          {
+            to: "/orders",
+            label: "Pedidos en Vivo",
+            icon: <ShoppingBag width={18} height={18} />,
+            tour: "operations",
+          },
+        ]
       : []),
-    { to: "/pos", label: "Punto de Venta (POS)", icon: <ShoppingBag width={18} height={18} /> },
+    {
+      to: "/pos",
+      label: "Punto de Venta (POS)",
+      icon: <ShoppingBag width={18} height={18} />,
+      ...(hasRestaurant || !pureRestaurant ? {} : { tour: "operations" }),
+    },
   ]
+  const restaurantCatalog: Item[] = withFirstTour(
+    [
+      { to: "/carta-categories", label: "Categorías", icon: <Tag width={18} height={18} /> },
+      { to: "/menu-catalog", label: "Platillos", icon: <Cup width={18} height={18} /> },
+      {
+        to: "/menu-modifiers",
+        label: "Variantes y Extras",
+        icon: <LayoutCells width={18} height={18} />,
+      },
+      ...(requiresRecipes
+        ? [{ to: "/menu/recipes", label: "Recetas y Costeo", icon: <Cup width={18} height={18} /> }]
+        : []),
+    ],
+    "catalog",
+  )
+  const cateringCatalog: Item[] = withFirstTour(
+    [
+      ...(requiresRecipes ? [{ to: "/menu/recipes", label: "Recetas y Costeo", icon: <Cup width={18} height={18} /> }] : []),
+      { to: "/menu/packages", label: "Paquetes", icon: <Box width={18} height={18} /> },
+      ...(requiresRecipes ? [{ to: "/menu/groups", label: "Grupos de variantes", icon: <LayoutCells width={18} height={18} /> }] : []),
+      { to: "/menu/extras", label: "Extras", icon: <Cookie width={18} height={18} /> },
+      { to: "/menu/categories", label: "Categorías", icon: <Tag width={18} height={18} /> },
+    ],
+    "catalog",
+  )
+  const venueCatalog: Item[] = withFirstTour(
+    [
+      { to: "/menu/packages", label: packageLabel, icon: <Box width={18} height={18} /> },
+      { to: "/menu/extras", label: extrasLabel, icon: <Cookie width={18} height={18} /> },
+      { to: "/equipment", label: resourcesLabel, icon: <Factory width={18} height={18} /> },
+    ],
+    "catalog",
+  )
   return [
     {
       title: "Operación",
@@ -78,46 +133,26 @@ function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: 
       ? [
           {
             title: "Menú y Carta",
-            items: [
-              { to: "/carta-categories", label: "Categorías", icon: <Tag width={18} height={18} /> },
-              { to: "/menu-catalog", label: "Platillos", icon: <Cup width={18} height={18} /> },
-              {
-                to: "/menu-modifiers",
-                label: "Variantes y Extras",
-                icon: <LayoutCells width={18} height={18} />,
-              },
-              ...(requiresRecipes
-                ? [{ to: "/menu/recipes", label: "Recetas y Costeo", icon: <Cup width={18} height={18} /> }]
-                : []),
-            ],
+            items: restaurantCatalog,
           },
         ]
       : []),
     hasCatering
       ? {
           title: "Menú y Costos",
-          items: [
-            ...(requiresRecipes ? [{ to: "/menu/recipes", label: "Recetas y Costeo", icon: <Cup width={18} height={18} /> }] : []),
-            { to: "/menu/packages", label: "Paquetes", icon: <Box width={18} height={18} /> },
-            ...(requiresRecipes ? [{ to: "/menu/groups", label: "Grupos de variantes", icon: <LayoutCells width={18} height={18} /> }] : []),
-            { to: "/menu/extras", label: "Extras", icon: <Cookie width={18} height={18} /> },
-            { to: "/menu/categories", label: "Categorías", icon: <Tag width={18} height={18} /> },
-          ],
+          items: cateringCatalog,
         }
       : hasRestaurant
         ? {
             title: "Recursos del menú",
-            items: [
-              { to: "/ingredients", label: "Insumos", icon: <ListUl width={18} height={18} /> },
-            ],
+            items: withFirstTour(
+              [{ to: "/ingredients", label: "Insumos", icon: <ListUl width={18} height={18} /> }],
+              "catalog",
+            ),
           }
       : {
           title: catalogTitle,
-          items: [
-            { to: "/menu/packages", label: packageLabel, icon: <Box width={18} height={18} /> },
-            { to: "/menu/extras", label: extrasLabel, icon: <Cookie width={18} height={18} /> },
-            { to: "/equipment", label: resourcesLabel, icon: <Factory width={18} height={18} /> },
-          ],
+          items: venueCatalog,
         },
     {
       title: "Recursos",
@@ -132,13 +167,18 @@ function navGroups(providerTypes: string[], requiresRecipes: boolean): { title: 
       title: "Administración",
       items: [
         { to: "/reports", label: "Reportes", icon: <ChartColumn width={18} height={18} /> },
-        { to: "/settings", label: "Configuración", icon: <Gear width={18} height={18} /> },
+        { to: "/settings", label: "Configuración", icon: <Gear width={18} height={18} />, tour: "settings" },
       ],
     },
   ]
 }
 
-const dashboardItem: Item = { to: "/", label: "Dashboard", icon: <House width={18} height={18} /> }
+const dashboardItem: Item = {
+  to: "/",
+  label: "Dashboard",
+  icon: <House width={18} height={18} />,
+  tour: "dashboard",
+}
 
 function adminNavGroups(): { title: string; items: Item[] }[] {
   return [
@@ -160,6 +200,7 @@ function NavItem({ item, collapsed }: { item: Item; collapsed: boolean }) {
   return (
     <Link
       to={item.to as never}
+      data-tour={item.tour}
       className={`flex items-center gap-3 rounded-lg px-3 py-2 text-base ${
         active ? "bg-accent font-bold text-accent-foreground" : "text-zinc-300 hover:bg-background-tertiary"
       }`}
@@ -171,19 +212,33 @@ function NavItem({ item, collapsed }: { item: Item; collapsed: boolean }) {
   )
 }
 
-export function AppShell({ session, children }: { session: Session; children: ReactNode }) {
+export function AppShell({
+  session,
+  children,
+  forceSidebarExpanded = false,
+  onRequestTutorial,
+}: {
+  session: Session
+  children: ReactNode
+  forceSidebarExpanded?: boolean
+  onRequestTutorial?: () => void
+}) {
   const navigate = useNavigate()
   const [collapsed, setCollapsed] = useState(false)
   const [search, setSearch] = useState("")
   const landing = session.slug ? `${session.public_base_url || ""}/c/${session.slug}` : ""
   const initial = (session.business_name || "I").slice(0, 1).toUpperCase()
   const platformAdmin = Boolean(session.is_superuser && !session.impersonating)
+  const providerTypes = session.provider_types || [session.provider_type || "catering"]
+  const hasRestaurant = providerTypes.includes("restaurant")
+  const hasCatering = providerTypes.includes("catering")
   const dynamicGroups = platformAdmin
     ? adminNavGroups()
-    : navGroups(session.provider_types || [session.provider_type || "catering"], session.requires_recipes ?? true)
+    : navGroups(providerTypes, session.requires_recipes ?? true)
   const catalog = platformAdmin
     ? dynamicGroups.flatMap((group) => group.items)
     : [dashboardItem, ...dynamicGroups.flatMap((group) => group.items)]
+  const sidebarCollapsed = forceSidebarExpanded ? false : collapsed
 
   function goSearch() {
     const needle = search.trim().toLowerCase()
@@ -203,9 +258,9 @@ export function AppShell({ session, children }: { session: Session; children: Re
 
   return (
     <div className="flex min-h-screen bg-background text-zinc-100">
-      <aside className={`flex shrink-0 flex-col border-r border-zinc-800 bg-background-secondary ${collapsed ? "w-[72px]" : "w-[250px]"}`}>
+      <aside className={`flex shrink-0 flex-col border-r border-zinc-800 bg-background-secondary ${sidebarCollapsed ? "w-[72px]" : "w-[250px]"}`}>
         <div className="flex h-16 items-center gap-2 px-4">
-          {collapsed ? (
+          {sidebarCollapsed ? (
             <img
               src={`${import.meta.env.BASE_URL}assets/images/ibistro-logo.png`}
               alt="iBistro"
@@ -222,12 +277,14 @@ export function AppShell({ session, children }: { session: Session; children: Re
         <nav className="flex-1 overflow-y-auto px-2">
           {platformAdmin ? null : (
             <div className="mb-2">
-              <NavItem item={dashboardItem} collapsed={collapsed} />
+              <NavItem item={dashboardItem} collapsed={sidebarCollapsed} />
             </div>
           )}
-          {collapsed ? (
+          {sidebarCollapsed ? (
             <div className="flex flex-col gap-1">
-              {dynamicGroups.flatMap((group) => group.items.map((item) => <NavItem key={item.to} item={item} collapsed />))}
+              {dynamicGroups.flatMap((group) =>
+                group.items.map((item) => <NavItem key={item.to} item={item} collapsed />),
+              )}
             </div>
           ) : (
             <Accordion defaultExpandedKeys={dynamicGroups.map((group) => group.title)}>
@@ -255,10 +312,11 @@ export function AppShell({ session, children }: { session: Session; children: Re
           <div className="border-t border-zinc-800 p-2">
             <a
               href={session.billing_url || "#"}
+              data-tour="billing"
               className="flex items-center gap-3 rounded-lg px-3 py-2 text-base text-zinc-300 hover:bg-background-tertiary"
             >
               <File width={18} height={18} />
-              {collapsed ? null : "Facturación Nuna"}
+              {sidebarCollapsed ? null : "Facturación Nuna"}
             </a>
           </div>
         )}
@@ -273,7 +331,14 @@ export function AppShell({ session, children }: { session: Session; children: Re
           </div>
         ) : null}
         <header className="flex h-16 shrink-0 items-center gap-3 overflow-x-auto border-b border-zinc-800 px-4">
-          <Button isIconOnly variant="light" aria-label="Colapsar menú" onPress={() => setCollapsed((value) => !value)}>
+          <Button
+            isIconOnly
+            variant="light"
+            aria-label="Colapsar menú"
+            onPress={() => {
+              if (!forceSidebarExpanded) setCollapsed((value) => !value)
+            }}
+          >
             <Bars width={18} height={18} />
           </Button>
           <Input
@@ -301,13 +366,17 @@ export function AppShell({ session, children }: { session: Session; children: Re
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Ver micro-landing"
+                data-tour="micro-landing"
                 className="inline-flex h-10 w-10 min-w-10 items-center justify-center rounded-full border border-zinc-800 bg-background-tertiary text-zinc-200 hover:bg-default"
               >
                 ↗
               </a>
             ) : null}
             <PwaInstallButton />
-            <NotificationBell />
+            <NotificationBell
+              includeRestaurant={hasRestaurant}
+              includeQuotes={hasCatering || !hasRestaurant}
+            />
             <span className="inline-flex h-10 max-w-[180px] items-center truncate whitespace-nowrap rounded-full border border-zinc-800 bg-background-tertiary px-3 text-sm text-zinc-100">
               {session.business_name}
             </span>
@@ -322,6 +391,15 @@ export function AppShell({ session, children }: { session: Session; children: Re
                   <Dropdown.Item id="profile" href="/dashboard/settings" textValue="Perfil">
                     <Label>Perfil</Label>
                   </Dropdown.Item>
+                  {platformAdmin || !onRequestTutorial ? null : (
+                    <Dropdown.Item
+                      id="tour"
+                      textValue="Ver tutorial"
+                      onAction={() => onRequestTutorial()}
+                    >
+                      <Label>Ver tutorial</Label>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item id="nuna" href={session.billing_url} textValue="Sincronizar Nuna">
                     <Label>Sincronizar Nuna</Label>
                   </Dropdown.Item>

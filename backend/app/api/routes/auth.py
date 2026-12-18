@@ -120,6 +120,7 @@ async def nuna_session(request: Request, session: SessionDep) -> JSONResponse:
             "public_base_url": settings.IBISTRO_PUBLIC_BASE_URL.rstrip("/"),
             "impersonating": impersonated_name(request),
             "onboarding_completed": tenant.onboarding_completed if tenant else False,
+            "tutorial_completed": tenant.tutorial_completed if tenant else True,
             "provider_type": tenant.provider_type if tenant else "catering",
             "provider_types": normalize_provider_types(tenant.provider_types)
             if tenant

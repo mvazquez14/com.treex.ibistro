@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="{{ page.logo_url or '/static/pwa/apple-touch-icon.png' }}">
 {% endblock %}
 {% block content %}
-<article class="mx-auto max-w-xl space-y-6" x-data="orderTrack({ token: {{ public_token | tojson }}, status: {{ status_value | tojson }}, paymentMethod: {{ payment_method_value | tojson }}, receiptUrl: {{ (order.receipt_file_url or '') | tojson }} })">
+<article class="mx-auto max-w-xl space-y-6" x-data='orderTrack({ token: {{ public_token | tojson }}, status: {{ status_value | tojson }}, paymentMethod: {{ payment_method_value | tojson }}, receiptUrl: {{ (order.receipt_file_url or '') | tojson }} })'>
   <header class="card rounded-2xl border border-zinc-800/80 p-6 text-center">
     {% if page.logo_url %}
     <img class="mx-auto mb-3 h-16 w-16 rounded-xl object-cover" src="{{ page.logo_url }}" alt="{{ page.business_name }}">
@@ -25,8 +25,8 @@
       {% for code, title in status_steps %}
       <li class="flex items-center gap-3">
         <span class="grid h-8 w-8 place-items-center rounded-full border text-sm font-semibold"
-          :class="isReached({{ code | tojson }}) ? 'border-[#FACC15] bg-[#FACC15] text-[#060604]' : 'border-zinc-700 text-zinc-500'">{{ loop.index }}</span>
-        <span :class="isReached({{ code | tojson }}) ? 'text-white' : 'text-zinc-500'">{{ title }}</span>
+          :class='isReached({{ code | tojson }}) ? "border-[#FACC15] bg-[#FACC15] text-[#060604]" : "border-zinc-700 text-zinc-500"'>{{ loop.index }}</span>
+        <span :class='isReached({{ code | tojson }}) ? "text-white" : "text-zinc-500"'>{{ title }}</span>
       </li>
       {% endfor %}
     </ol>
@@ -108,7 +108,7 @@
           const response = await fetch("/api/v1/public/orders/" + this.token)
           if (!response.ok) return
           const data = await response.json()
-          this.status = data.status
+          this.status = data.status === "accepted" ? "preparing" : data.status
           this.receiptUrl = data.receipt_file_url || this.receiptUrl
         } catch (_) {}
       },
@@ -131,6 +131,7 @@
         }
       },
       init() {
+        void this.refresh()
         setInterval(() => this.refresh(), 20000)
       },
     }

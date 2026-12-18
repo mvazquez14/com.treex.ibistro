@@ -20,6 +20,14 @@ class BusinessProfile(BaseModel):
     slug: str
     logo_url: str | None
     address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -41,6 +49,14 @@ class BusinessProfile(BaseModel):
 
 class BusinessProfileUpdate(BaseModel):
     address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -67,6 +83,14 @@ def _profile(tenant: Tenant) -> BusinessProfile:
         slug=tenant.slug,
         logo_url=tenant.logo_url,
         address=tenant.address,
+        address_line1=tenant.address_line1,
+        address_line2=tenant.address_line2,
+        neighborhood=tenant.neighborhood,
+        city=tenant.city,
+        state=tenant.state,
+        postal_code=tenant.postal_code,
+        country=tenant.country or "México",
+        address_notes=tenant.address_notes,
         latitude=tenant.latitude,
         longitude=tenant.longitude,
         place_id=tenant.place_id,
@@ -107,6 +131,14 @@ async def patch_profile(
         session,
         tenant,
         address=body.address,
+        address_line1=body.address_line1,
+        address_line2=body.address_line2,
+        neighborhood=body.neighborhood,
+        city=body.city,
+        state=body.state,
+        postal_code=body.postal_code,
+        country=body.country,
+        address_notes=body.address_notes,
         latitude=body.latitude,
         longitude=body.longitude,
         place_id=body.place_id,
@@ -143,3 +175,16 @@ async def upload_profile_logo(
     if previous and previous != logo_url and previous.startswith("/uploads/logos/"):
         delete_upload(previous)
     return _profile(tenant)
+
+
+@router.post("/tutorial/complete")
+async def complete_tutorial(
+    tenant: CurrentActiveTenant,
+    session: SessionDep,
+) -> dict[str, bool]:
+    if not tenant.tutorial_completed:
+        tenant.tutorial_completed = True
+        session.add(tenant)
+        await session.commit()
+        await session.refresh(tenant)
+    return {"tutorial_completed": True}

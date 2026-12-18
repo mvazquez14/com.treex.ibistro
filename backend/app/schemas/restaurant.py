@@ -200,6 +200,14 @@ class PublicOrderIn(BaseModel):
     fulfillment_type: FulfillmentType
     delivery_zone_id: UUID | None = None
     delivery_address: str = ""
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -218,6 +226,14 @@ class DeskOrderIn(BaseModel):
     fulfillment_type: FulfillmentType
     delivery_zone_id: UUID | None = None
     delivery_address: str = ""
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -250,6 +266,14 @@ class RestaurantOrderRead(BaseModel):
     fulfillment_type: FulfillmentType
     delivery_zone_id: UUID | None = None
     delivery_address: str = ""
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None

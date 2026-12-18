@@ -38,6 +38,7 @@ export type Session = {
   impersonating?: string | null
   is_superuser?: boolean
   onboarding_completed?: boolean
+  tutorial_completed?: boolean
   provider_type?: ProviderType
   provider_types?: ProviderType[]
   requires_recipes?: boolean
@@ -99,6 +100,12 @@ export function fetchMembership(appSlug = "ibistro"): Promise<MembershipPublic> 
   return api<MembershipPublic>(
     `/billing/membership?app_slug=${encodeURIComponent(appSlug)}`,
   )
+}
+
+export function completeTutorial(): Promise<{ tutorial_completed: boolean }> {
+  return api<{ tutorial_completed: boolean }>("/operations/tutorial/complete", {
+    method: "POST",
+  })
 }
 
 export function resolvePaymentSession(body: {

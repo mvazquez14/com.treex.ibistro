@@ -251,6 +251,14 @@ async def landing_page(session: AsyncSession, slug: str) -> LandingPage:
         business_name=tenant.business_name,
         rfc=tenant.rfc,
         address=tenant.address,
+        address_line1=tenant.address_line1,
+        address_line2=tenant.address_line2,
+        neighborhood=tenant.neighborhood,
+        city=tenant.city,
+        state=tenant.state,
+        postal_code=tenant.postal_code,
+        country=tenant.country or "México",
+        address_notes=tenant.address_notes,
         latitude=tenant.latitude,
         longitude=tenant.longitude,
         place_id=tenant.place_id,
@@ -433,7 +441,31 @@ async def submit_quote_for_tenant(
     name = clean_name(data.full_name)
     phone = require_phone(data.phone)
     whatsapp = require_phone(data.whatsapp_phone)
-    venue = clean_text(data.venue_address, limit=500)
+    from app.services.address_format import (
+        apply_structured_fields,
+        from_mapping,
+        resolve_flat_address,
+    )
+
+    structured = from_mapping(
+        {
+            "formatted_address": data.venue_address,
+            "address_line1": data.address_line1,
+            "address_line2": data.address_line2,
+            "neighborhood": data.neighborhood,
+            "city": data.city,
+            "state": data.state,
+            "postal_code": data.postal_code,
+            "country": data.country,
+            "address_notes": data.address_notes,
+            "latitude": data.latitude,
+            "longitude": data.longitude,
+            "place_id": data.place_id,
+        }
+    )
+    venue = resolve_flat_address(
+        structured=structured, explicit_flat=clean_text(data.venue_address, limit=500)
+    )
     if not venue:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -461,9 +493,6 @@ async def submit_quote_for_tenant(
         setup_time=_chosen_setup(data),
         slot_id=data.slot_id,
         venue_address=venue,
-        latitude=data.latitude,
-        longitude=data.longitude,
-        place_id=(data.place_id or "").strip() or None,
         guest_count=data.guest_count,
         waiters_count=priced.waiters,
         selected_options_json=_option_ids(data),
@@ -486,6 +515,8 @@ async def submit_quote_for_tenant(
         status=QuoteStatus.PENDING_REVIEW,
         special_requests=clean_text(data.special_requests) or None,
     )
+    apply_structured_fields(quote, structured)
+    quote.venue_address = venue
     session.add(quote)
     await session.flush()
     from app.services.whatsapp_flows import notify_quote_created
@@ -717,6 +748,17 @@ def _service_input(quote: Quote, data: QuoteAdjustIn) -> PublicQuoteIn:
         phone="+520000000000",
         whatsapp_phone="+520000000000",
         venue_address=quote.venue_address,
+        address_line1=quote.address_line1,
+        address_line2=quote.address_line2,
+        neighborhood=quote.neighborhood,
+        city=quote.city,
+        state=quote.state,
+        postal_code=quote.postal_code,
+        country=quote.country or "México",
+        address_notes=quote.address_notes,
+        latitude=quote.latitude,
+        longitude=quote.longitude,
+        place_id=quote.place_id,
         special_requests=quote.special_requests,
         selected_options=data.selected_options
         if data.selected_options is not None
@@ -951,6 +993,14 @@ async def convert_quote(
         customer_name=lead.full_name,
         customer_phone=lead.whatsapp_phone or lead.phone,
         venue_address=quote.venue_address,
+        address_line1=quote.address_line1,
+        address_line2=quote.address_line2,
+        neighborhood=quote.neighborhood,
+        city=quote.city,
+        state=quote.state,
+        postal_code=quote.postal_code,
+        country=quote.country or "México",
+        address_notes=quote.address_notes,
         latitude=quote.latitude,
         longitude=quote.longitude,
         place_id=quote.place_id,
@@ -1388,6 +1438,14 @@ async def _detail(session: AsyncSession, tenant_id: UUID, quote: Quote) -> Quote
         end_time=end_time,
         setup_time=clock_text(quote.setup_time),
         venue_address=quote.venue_address,
+        address_line1=quote.address_line1,
+        address_line2=quote.address_line2,
+        neighborhood=quote.neighborhood,
+        city=quote.city,
+        state=quote.state,
+        postal_code=quote.postal_code,
+        country=quote.country or "México",
+        address_notes=quote.address_notes,
         latitude=quote.latitude,
         longitude=quote.longitude,
         place_id=quote.place_id,

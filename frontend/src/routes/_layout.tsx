@@ -8,6 +8,7 @@ import {
   type Session,
 } from "@/api"
 import { ExpiredSubscriptionDrawer } from "@/components/billing/ExpiredSubscriptionDrawer"
+import { DashboardTour } from "@/components/onboarding/DashboardTour"
 import { AppShell } from "@/components/shell/AppShell"
 
 export const Route = createFileRoute("/_layout")({
@@ -37,6 +38,16 @@ export const Route = createFileRoute("/_layout")({
 
 function LayoutBody({ session }: { session: Session }) {
   const [membership, setMembership] = useState<MembershipPublic | null>(null)
+  const [tourOpen, setTourOpen] = useState(false)
+
+  const isMerchant = !session.is_superuser || Boolean(session.impersonating)
+
+  useEffect(() => {
+    if (!isMerchant) return
+    if (session.onboarding_completed && session.tutorial_completed === false) {
+      setTourOpen(true)
+    }
+  }, [isMerchant, session.onboarding_completed, session.tutorial_completed])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -60,12 +71,29 @@ function LayoutBody({ session }: { session: Session }) {
   }, [])
 
   return (
-    <AppShell session={session}>
+    <AppShell
+      session={session}
+      forceSidebarExpanded={tourOpen}
+      onRequestTutorial={
+        isMerchant
+          ? () => {
+              setTourOpen(true)
+            }
+          : undefined
+      }
+    >
       <Outlet />
-      {!session.is_superuser || session.impersonating ? (
+      {isMerchant ? (
         <ExpiredSubscriptionDrawer
           session={session}
           membershipOverride={membership}
+        />
+      ) : null}
+      {isMerchant ? (
+        <DashboardTour
+          session={session}
+          open={tourOpen}
+          onCompleted={() => setTourOpen(false)}
         />
       ) : null}
     </AppShell>

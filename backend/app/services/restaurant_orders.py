@@ -78,6 +78,14 @@ async def create_public_order(
         fulfillment=data.fulfillment_type,
         delivery_zone_id=data.delivery_zone_id,
         delivery_address=data.delivery_address,
+        address_line1=data.address_line1,
+        address_line2=data.address_line2,
+        neighborhood=data.neighborhood,
+        city=data.city,
+        state=data.state,
+        postal_code=data.postal_code,
+        country=data.country,
+        address_notes=data.address_notes,
         latitude=data.latitude,
         longitude=data.longitude,
         place_id=data.place_id,
@@ -121,6 +129,14 @@ async def create_desk_order(
         fulfillment=data.fulfillment_type,
         delivery_zone_id=data.delivery_zone_id,
         delivery_address=data.delivery_address,
+        address_line1=data.address_line1,
+        address_line2=data.address_line2,
+        neighborhood=data.neighborhood,
+        city=data.city,
+        state=data.state,
+        postal_code=data.postal_code,
+        country=data.country,
+        address_notes=data.address_notes,
         latitude=data.latitude,
         longitude=data.longitude,
         place_id=data.place_id,
@@ -147,6 +163,14 @@ async def _create_order(
     fulfillment: FulfillmentType,
     delivery_zone_id: UUID | None,
     delivery_address: str,
+    address_line1: str | None = None,
+    address_line2: str | None = None,
+    neighborhood: str | None = None,
+    city: str | None = None,
+    state: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = "México",
+    address_notes: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
     place_id: str | None = None,
@@ -176,10 +200,32 @@ async def _create_order(
         )
     phone = require_phone(customer_phone)
     name = clean_name(customer_name)
+    from app.services.address_format import (
+        apply_structured_fields,
+        from_mapping,
+        resolve_flat_address,
+    )
+
     fee = Decimal("0.00")
     zone_id = None
     address = ""
     references = ""
+    structured = from_mapping(
+        {
+            "formatted_address": delivery_address,
+            "address_line1": address_line1,
+            "address_line2": address_line2,
+            "neighborhood": neighborhood,
+            "city": city,
+            "state": state,
+            "postal_code": postal_code,
+            "country": country,
+            "address_notes": address_notes or delivery_references,
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_id": place_id,
+        }
+    )
     if fulfillment is FulfillmentType.DELIVERY:
         if delivery_zone_id is None:
             raise HTTPException(
@@ -195,8 +241,12 @@ async def _create_order(
         )
         zone_id = zone.id
         fee = zone.freight_cost
-        address = clean_name(delivery_address, limit=500)
-        references = clean_text(delivery_references)
+        address = resolve_flat_address(
+            structured=structured,
+            explicit_flat=clean_name(delivery_address, limit=500),
+        )
+        references = clean_text(structured.address_notes or delivery_references)
+        structured.address_notes = references
     if payment_method is PaymentMethod.CASH and not tenant.accepts_cash:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -222,11 +272,6 @@ async def _create_order(
         fulfillment_type=fulfillment,
         delivery_zone_id=zone_id,
         delivery_address=address,
-        latitude=latitude if fulfillment is FulfillmentType.DELIVERY else None,
-        longitude=longitude if fulfillment is FulfillmentType.DELIVERY else None,
-        place_id=(place_id or "").strip() or None
-        if fulfillment is FulfillmentType.DELIVERY
-        else None,
         delivery_references=references,
         items_json=priced_items,
         subtotal=subtotal,
@@ -239,6 +284,11 @@ async def _create_order(
         customer_notes=clean_text(customer_notes) or None,
         scheduled_for=scheduled_for,
     )
+    if fulfillment is FulfillmentType.DELIVERY:
+        apply_structured_fields(order, structured)
+        order.delivery_address = address
+        order.delivery_references = references
+        order.address_notes = references
     session.add(order)
     await session.flush()
     from app.services.whatsapp_flows import notify_restaurant_order_created
@@ -629,10 +679,18 @@ def _order_read(order: RestaurantOrder, slug: str) -> RestaurantOrderRead:
         fulfillment_type=order.fulfillment_type,
         delivery_zone_id=order.delivery_zone_id,
         delivery_address=order.delivery_address,
+        address_line1=order.address_line1,
+        address_line2=order.address_line2,
+        neighborhood=order.neighborhood,
+        city=order.city,
+        state=order.state,
+        postal_code=order.postal_code,
+        country=order.country or "México",
+        address_notes=order.address_notes or order.delivery_references,
         latitude=order.latitude,
         longitude=order.longitude,
         place_id=order.place_id,
-        delivery_references=order.delivery_references,
+        delivery_references=order.delivery_references or order.address_notes or "",
         items_json=list(order.items_json or []),
         subtotal=order.subtotal,
         delivery_fee=order.delivery_fee,

@@ -120,6 +120,7 @@ async def _ensure_demo_tenant(session: AsyncSession) -> None:
             address="Guadalajara, Jalisco",
             has_active_plan=True,
             onboarding_completed=True,
+            tutorial_completed=True,
         )
     )
 
@@ -138,6 +139,7 @@ async def _ensure_master_catalog(session: AsyncSession) -> None:
             has_active_plan=False,
             is_verified_concierge=False,
             onboarding_completed=True,
+            tutorial_completed=True,
         )
         session.add(tenant)
         await session.flush()

@@ -208,7 +208,12 @@ export function ExecutiveDashboard({ session }: { session: Session }) {
             Ver reportes
           </Button>
           {landing ? (
-            <button type="button" className="inline-flex items-center gap-2 text-sm font-medium text-accent" onClick={() => void copyLanding()}>
+            <button
+              type="button"
+              data-tour="micro-landing"
+              className="inline-flex items-center gap-2 text-sm font-medium text-accent"
+              onClick={() => void copyLanding()}
+            >
               <Copy width={14} height={14} />
               {copied ? "Enlace copiado" : "Copiar micro-landing"}
             </button>
