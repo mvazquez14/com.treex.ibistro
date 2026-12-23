@@ -517,6 +517,37 @@
             || (item.description || "").toLowerCase().includes(needle)
         })
       },
+      activeCategoryName() {
+        const match = this.categories.find((row) => row.id === this.activeCategory)
+        return match ? match.name : ""
+      },
+      itemNeedsChoice(item) {
+        return (item.modifier_groups || []).length > 0
+      },
+      itemFromPrice(item) {
+        let total = Number(item.base_price || 0)
+        ;(item.modifier_groups || []).forEach((group) => {
+          const needed = Number(group.min_selections || 0)
+          if (needed < 1) return
+          const prices = (group.options || [])
+            .filter((option) => option.is_available !== false)
+            .map((option) => Number(option.price_delta || 0))
+            .sort((a, b) => a - b)
+          for (let index = 0; index < needed; index += 1) {
+            total += Number(prices[index] || 0)
+          }
+        })
+        return total
+      },
+      itemPriceLabel(item) {
+        if (Number(item.base_price || 0) > 0) return this.money(item.base_price)
+        const from = this.itemFromPrice(item)
+        if (from > 0) return "Desde " + this.money(from)
+        return "Según opciones"
+      },
+      itemPriceIsFixed(item) {
+        return Number(item.base_price || 0) > 0
+      },
       openItem(item) {
         this.modalItem = item
         this.modalQty = 1
@@ -993,39 +1024,64 @@
         <h2 class="text-xl font-semibold text-white">Ordena directo de nuestro menú</h2>
         <p class="mt-1 text-sm text-zinc-400">Elige platillos, personaliza y envía tu pedido.</p>
       </div>
-      <label class="search-field">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 1 0 3.45 9.74l3.16 3.15.7-.7-3.15-3.16A5.5 5.5 0 0 0 6.5 1zm0 1a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
-        <input type="search" x-model="search" placeholder="Buscar platillo…" aria-label="Buscar platillo">
-      </label>
       <template x-if="loading"><p class="text-sm text-zinc-400">Cargando carta…</p></template>
       <template x-if="error"><p class="text-sm text-[#D7376E]" x-text="error"></p></template>
-      <div class="sticky top-16 z-10 -mx-2 flex gap-2 overflow-x-auto bg-zinc-950/80 px-2 py-2 backdrop-blur" x-show="!loading">
-        <template x-for="category in categories" :key="category.id">
-          <button type="button" class="shrink-0 rounded-full border px-3 py-1.5 text-sm" :class="activeCategory === category.id ? 'border-[#FACC15] bg-[#FACC15] text-[#060604] font-semibold' : 'border-zinc-700 text-zinc-300'" @click="activeCategory = category.id" x-text="category.name"></button>
+      <div class="scrollbar-none sticky top-0 z-10 -mx-2 flex gap-2 overflow-x-auto bg-zinc-950/80 px-2 py-2 backdrop-blur lg:hidden" x-show="!loading">
+        <template x-for="category in categories" :key="'chip-' + category.id">
+          <button type="button" class="shrink-0 rounded-full border px-3 py-1.5 text-sm" :class="activeCategory === category.id ? 'border-[#FACC15] bg-[#FACC15] text-[#060604] font-semibold' : 'border-zinc-700 text-zinc-300'" @click="activeCategory = category.id">
+            <span x-text="category.name"></span>
+            <span class="ml-1 text-xs opacity-70" x-text="(category.items || []).length"></span>
+          </button>
         </template>
       </div>
-      <template x-for="category in categories" :key="'block-' + category.id">
-        <div x-show="!activeCategory || activeCategory === category.id" class="space-y-3">
-          <h3 class="text-lg font-semibold text-white" x-text="category.name"></h3>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <template x-for="item in filteredItems(category)" :key="item.id">
-              <article class="rounded-2xl border border-zinc-800 p-4">
-                <template x-if="item.photo_url">
-                  <img :src="item.photo_url" :alt="item.name" class="mb-3 h-36 w-full rounded-xl object-cover" loading="lazy">
-                </template>
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-base font-semibold text-white" x-text="item.name"></p>
-                    <p class="mt-1 text-sm text-zinc-400" x-text="item.description"></p>
-                    <p class="mt-2 text-sm font-semibold text-[#FACC15]" x-show="showPrices" x-text="money(item.base_price)"></p>
-                  </div>
-                  <button type="button" class="primary shrink-0 rounded-full px-3 py-2 text-sm" @click="addSimple(item)">+ Agregar</button>
-                </div>
-              </article>
+      <div class="lg:flex lg:items-start lg:gap-6" x-show="!loading">
+        <aside class="scrollbar-none hidden lg:sticky lg:top-6 lg:block lg:w-64 lg:shrink-0 lg:self-start lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <nav class="space-y-1" aria-label="Categorías del menú">
+            <template x-for="category in categories" :key="'side-' + category.id">
+              <button type="button" class="flex w-full items-center justify-between gap-2 rounded-xl border-l-2 px-3 py-2 text-left text-sm" :class="activeCategory === category.id ? 'border-[#FFC72C] bg-yellow-400/10 font-semibold text-white' : 'border-transparent text-zinc-400 hover:bg-zinc-900/60 hover:text-white'" @click="activeCategory = category.id">
+                <span class="min-w-0 truncate" x-text="category.name"></span>
+                <span class="shrink-0 tabular-nums text-xs text-zinc-500" x-text="(category.items || []).length"></span>
+              </button>
             </template>
+          </nav>
+        </aside>
+        <div class="min-w-0 flex-1 space-y-4">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h3 class="text-lg font-semibold text-white" x-text="activeCategoryName()"></h3>
+            <label class="search-field w-full max-w-md">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 1 0 3.45 9.74l3.16 3.15.7-.7-3.15-3.16A5.5 5.5 0 0 0 6.5 1zm0 1a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
+              <input type="search" x-model="search" placeholder="Buscar platillo…" aria-label="Buscar platillo">
+              <button type="button" class="shrink-0 rounded-full px-2 py-1 text-sm text-zinc-400 hover:text-white" x-show="search.trim()" x-cloak @click="search = ''" aria-label="Limpiar búsqueda">✕</button>
+            </label>
           </div>
+          <template x-for="category in categories" :key="'block-' + category.id">
+            <div x-show="activeCategory === category.id">
+              <p class="text-sm text-zinc-400" x-show="filteredItems(category).length === 0">No hay platillos que coincidan con tu búsqueda.</p>
+              <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <template x-for="item in filteredItems(category)" :key="item.id">
+                  <article class="flex h-full flex-col justify-between rounded-2xl border border-zinc-800 p-4">
+                    <div>
+                      <template x-if="item.photo_url">
+                        <img :src="item.photo_url" :alt="item.name" class="mb-3 h-36 w-full rounded-xl object-cover" loading="lazy">
+                      </template>
+                      <p class="text-base font-semibold text-white" x-text="item.name"></p>
+                      <p class="mt-1 text-sm text-zinc-400" x-show="item.description" x-text="item.description"></p>
+                    </div>
+                    <div class="mt-4 flex items-center justify-between gap-3">
+                      <p
+                        x-show="showPrices"
+                        :class="itemPriceIsFixed(item) ? 'text-sm font-semibold text-[#FACC15]' : 'text-xs font-medium text-zinc-400'"
+                        x-text="itemPriceLabel(item)"
+                      ></p>
+                      <button type="button" class="primary shrink-0 rounded-full px-3 py-2 text-sm" @click="addSimple(item)" x-text="itemNeedsChoice(item) ? 'Elegir' : '+ Agregar'"></button>
+                    </div>
+                  </article>
+                </template>
+              </div>
+            </div>
+          </template>
         </div>
-      </template>
+      </div>
     </div>
 
     <div class="fixed inset-x-0 bottom-4 z-30 mx-auto w-[min(36rem,calc(100%-2rem))]" x-show="cartCount() > 0 && !checkoutOpen && !modalItem">
