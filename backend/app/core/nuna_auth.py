@@ -256,12 +256,9 @@ def organization_from_claims(claims: dict[str, Any]) -> dict[str, Any]:
             detail="Nuna token is missing an organization id",
         )
     business_name = str(
-        org.get("business_name")
-        or claims.get("business_name")
-        or claims.get("email")
-        or ""
+        org.get("business_name") or claims.get("business_name") or ""
     ).strip()
-    if not business_name:
+    if not business_name or "@" in business_name:
         business_name = "Proveedor"
     logo_url = org.get("logo_url", claims.get("logo_url"))
     membership = subscription_fields_from_claims(claims)

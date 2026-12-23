@@ -55,6 +55,14 @@ class ReservationCard(BaseModel):
     customer_name: str
     customer_phone: str
     venue_address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -248,6 +256,17 @@ class BusinessProfile(BaseModel):
     slug: str
     logo_url: str | None
     address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     whatsapp_phone: str
     contact_phone: str
     min_guests: int
@@ -258,13 +277,26 @@ class BusinessProfile(BaseModel):
     show_prices_public: bool
     service_duration_minutes: int
     travel_buffer_minutes: int
-    provider_type: ProviderType
+    provider_types: list[str] = []
+    provider_type: ProviderType = ProviderType.CATERING
     requires_recipes: bool
     security_deposit_amount: Decimal
+    category_tags: list[str] = []
 
 
 class BusinessProfileUpdate(BaseModel):
     address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = "México"
+    address_notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    place_id: str | None = None
     whatsapp_phone: str
     contact_phone: str
     min_guests: int = Field(ge=1)
@@ -275,6 +307,8 @@ class BusinessProfileUpdate(BaseModel):
     show_prices_public: bool = True
     service_duration_minutes: int = Field(default=120, ge=30, le=720)
     travel_buffer_minutes: int = Field(default=60, ge=0, le=360)
+    provider_types: list[str] = []
     provider_type: ProviderType = ProviderType.CATERING
     requires_recipes: bool = True
     security_deposit_amount: Decimal = Decimal("0.00")
+    category_tags: list[str] = []

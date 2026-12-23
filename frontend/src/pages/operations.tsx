@@ -10,7 +10,13 @@ import { useEffect, useState } from "react"
 import { api, money, patchBody, type ProviderType } from "@/api"
 import { GalleryManager, type GalleryItem } from "@/components/GalleryManager"
 import { PhoneField } from "@/components/PhoneField"
-import { AddressMapPicker, MiniMapPin } from "@/components/maps/AddressMapPicker"
+import {
+  AddressMapPicker,
+  emptyStructuredAddress,
+  fromLegacyAddress,
+  MiniMapPin,
+  type StructuredAddress,
+} from "@/components/maps/AddressMapPicker"
 import { EditorLayout } from "@/components/master/EditorLayout"
 import { DataTableCard as MasterTable, SettingsActions as FormActions, SettingsField as FormRow, SettingsSection as FormSection, SettingsSectionForm as SettingsShell } from "@/components/ui-kit"
 import { RowActions } from "@/components/master/RowActions"
@@ -80,6 +86,14 @@ type Quote = {
   end_time: string
   can_rebook: boolean
   venue_address: string
+  address_line1?: string | null
+  address_line2?: string | null
+  neighborhood?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  country?: string | null
+  address_notes?: string | null
   latitude?: number | null
   longitude?: number | null
   place_id?: string | null
@@ -183,6 +197,7 @@ type Reservation = {
   customer_name: string
   customer_phone: string
   venue_address: string
+  address_notes?: string | null
   latitude?: number | null
   longitude?: number | null
   place_id?: string | null
@@ -427,6 +442,11 @@ function QuoteDetailDialog({ quoteId, onClose }: { quoteId: string | null; onClo
                 <p>{row?.whatsapp_phone || row?.phone}</p>
                 {row?.email ? <p>{row.email}</p> : null}
                 <p>{row?.venue_address}</p>
+                {row?.address_notes ? (
+                  <p className="rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent">
+                    Referencias: {row.address_notes}
+                  </p>
+                ) : null}
                 {row?.latitude != null && row?.longitude != null ? (
                   <MiniMapPin latitude={row.latitude} longitude={row.longitude} className="pt-2" />
                 ) : null}
@@ -707,6 +727,11 @@ export function ReservationList() {
                 <p>{item?.customer_phone}</p>
                 {item?.email ? <p>{item.email}</p> : null}
                 <p>{item?.venue_address}</p>
+                {item?.address_notes ? (
+                  <p className="rounded-xl border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent">
+                    Referencias: {item.address_notes}
+                  </p>
+                ) : null}
                 {item?.latitude != null && item?.longitude != null ? (
                   <MiniMapPin latitude={item.latitude} longitude={item.longitude} className="pt-2" />
                 ) : null}
@@ -1067,10 +1092,9 @@ export function PosPage() {
   const [fullName, setFullName] = useState("")
   const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
-  const [venue, setVenue] = useState("")
-  const [venueLat, setVenueLat] = useState<number | null>(null)
-  const [venueLng, setVenueLng] = useState<number | null>(null)
-  const [venuePlaceId, setVenuePlaceId] = useState<string | null>(null)
+  const [venueLocation, setVenueLocation] = useState<StructuredAddress>(
+    emptyStructuredAddress(),
+  )
   const [notes, setNotes] = useState("")
   const [createdId, setCreatedId] = useState("")
   const openings = useQuery({
@@ -1136,10 +1160,18 @@ export function PosPage() {
           phone,
           whatsapp_phone: phone,
           email: email.trim() || null,
-          venue_address: venue,
-          latitude: venueLat,
-          longitude: venueLng,
-          place_id: venuePlaceId,
+          venue_address: venueLocation.formatted_address,
+          address_line1: venueLocation.address_line1,
+          address_line2: venueLocation.address_line2,
+          neighborhood: venueLocation.neighborhood,
+          city: venueLocation.city,
+          state: venueLocation.state,
+          postal_code: venueLocation.postal_code,
+          country: venueLocation.country || "México",
+          address_notes: venueLocation.address_notes,
+          latitude: venueLocation.latitude,
+          longitude: venueLocation.longitude,
+          place_id: venueLocation.place_id,
           special_requests: notes.trim() || null,
           selected_options: selectedOptions,
           extras: extraLines,
@@ -1286,19 +1318,9 @@ export function PosPage() {
                 <Input label="WhatsApp / Teléfono" value={phone} onValueChange={setPhone} placeholder="+523312345678" />
                 <Input label="Correo electrónico" value={email} onValueChange={setEmail} />
                 <AddressMapPicker
-                  label="Dirección o colonia del evento"
-                  value={{
-                    address: venue,
-                    latitude: venueLat,
-                    longitude: venueLng,
-                    place_id: venuePlaceId,
-                  }}
-                  onChange={(next) => {
-                    setVenue(next.address)
-                    setVenueLat(next.latitude)
-                    setVenueLng(next.longitude)
-                    setVenuePlaceId(next.place_id)
-                  }}
+                  label="Dirección del evento"
+                  value={venueLocation}
+                  onChange={setVenueLocation}
                 />
                 <Textarea label="Notas adicionales" value={notes} onValueChange={setNotes} />
                 <div className="flex flex-wrap gap-2">
@@ -1310,7 +1332,13 @@ export function PosPage() {
                       color="primary"
                       isLoading={send.isPending}
                       onPress={() => {
-                        if (fullName.trim() && phone.trim() && venue.trim()) send.mutate()
+                        if (
+                          fullName.trim() &&
+                          phone.trim() &&
+                          venueLocation.formatted_address.trim()
+                        ) {
+                          send.mutate()
+                        }
                       }}
                     >
                       Enviar solicitud de cotización
@@ -1372,6 +1400,14 @@ type BusinessProfile = {
   slug: string
   logo_url: string | null
   address: string
+  address_line1?: string | null
+  address_line2?: string | null
+  neighborhood?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  country?: string | null
+  address_notes?: string | null
   latitude?: number | null
   longitude?: number | null
   place_id?: string | null
@@ -1593,6 +1629,14 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
         "/operations/profile",
         patchBody({
           address: form.address,
+          address_line1: form.address_line1 ?? null,
+          address_line2: form.address_line2 ?? null,
+          neighborhood: form.neighborhood ?? null,
+          city: form.city ?? null,
+          state: form.state ?? null,
+          postal_code: form.postal_code ?? null,
+          country: form.country || "México",
+          address_notes: form.address_notes ?? null,
           latitude: form.latitude ?? null,
           longitude: form.longitude ?? null,
           place_id: form.place_id ?? null,
@@ -1693,18 +1737,20 @@ export function SettingsPage({ name, email, billing }: { name?: string; email?: 
           >
             <FormRow label="Dirección">
               <AddressMapPicker
-                label="Dirección"
-                multiline
-                value={{
-                  address: form.address,
-                  latitude: form.latitude ?? null,
-                  longitude: form.longitude ?? null,
-                  place_id: form.place_id ?? null,
-                }}
+                label="Dirección del negocio"
+                value={fromLegacyAddress(form)}
                 onChange={(next) =>
                   setForm({
                     ...form,
-                    address: next.address,
+                    address: next.formatted_address,
+                    address_line1: next.address_line1,
+                    address_line2: next.address_line2,
+                    neighborhood: next.neighborhood,
+                    city: next.city,
+                    state: next.state,
+                    postal_code: next.postal_code,
+                    country: next.country,
+                    address_notes: next.address_notes,
                     latitude: next.latitude,
                     longitude: next.longitude,
                     place_id: next.place_id,

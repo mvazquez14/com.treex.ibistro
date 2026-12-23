@@ -1,7 +1,7 @@
 import { Boxes3, Printer } from "@gravity-ui/icons"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useMemo, useRef, useState } from "react"
-import { Popover, toast } from "@heroui/react"
+import { useMemo, useState } from "react"
+import { Popover } from "@heroui/react"
 
 import { api, money, patchBody } from "@/api"
 import { MiniMapPin } from "@/components/maps/AddressMapPicker"
@@ -15,6 +15,15 @@ type Order = {
   customer_phone: string
   fulfillment_type: string
   delivery_address: string
+  address_line1?: string | null
+  address_line2?: string | null
+  neighborhood?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  country?: string | null
+  address_notes?: string | null
+  delivery_references?: string | null
   latitude?: number | null
   longitude?: number | null
   place_id?: string | null
@@ -110,11 +119,19 @@ function ItemsBreakdown({
   )
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+}
+
 export function OrdersPage() {
   const client = useQueryClient()
   const [filter, setFilter] = useState("new")
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const seen = useRef<Set<string>>(new Set())
 
   const counts = useQuery({
     queryKey: ["restaurant-order-counts"],
@@ -147,64 +164,57 @@ export function OrdersPage() {
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null
   const action = selected ? nextStatus(selected) : null
 
-  useEffect(() => {
-    const list = orders.data ?? []
-    for (const row of list) {
-      if (row.status !== "new") continue
-      if (seen.current.has(row.id)) continue
-      seen.current.add(row.id)
-      toast.success("Nuevo pedido recibido", {
-        description: `${row.customer_name} · ${row.order_number}`,
-        timeout: 6000,
-      })
-      try {
-        const audio = new Audio(
-          "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=",
-        )
-        void audio.play().catch(() => undefined)
-      } catch {
-        // ignore
-      }
-    }
-  }, [orders.data])
-
   const advance = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       api(`/restaurant-orders/${id}/status`, patchBody({ status })),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["restaurant-orders"] })
       await client.invalidateQueries({ queryKey: ["restaurant-order-counts"] })
+      await client.invalidateQueries({ queryKey: ["notification-restaurant-orders"] })
     },
   })
 
   function printTicket(order: Order) {
-    const win = window.open("", "_blank", "noopener,noreferrer,width=420,height=720")
+    const win = window.open("", "_blank", "width=420,height=720")
     if (!win) return
+    win.opener = null
     const lines = order.items_json
       .map((item) => {
         const variants = (item.variants ?? [])
-          .map((variant) => `  - ${variant.group_name}: ${variant.option_name}`)
+          .map(
+            (variant) =>
+              `  - ${escapeHtml(variant.group_name)}: ${escapeHtml(variant.option_name)}`,
+          )
           .join("<br/>")
-        return `<div><strong>${item.quantity}× ${item.name}</strong>${variants ? `<br/>${variants}` : ""}${
-          item.notes ? `<br/><em>${item.notes}</em>` : ""
-        }</div>`
+        const notes = item.notes ? `<br/><em>${escapeHtml(item.notes)}</em>` : ""
+        return `<div><strong>${item.quantity}× ${escapeHtml(item.name)}</strong>${
+          variants ? `<br/>${variants}` : ""
+        }${notes}</div>`
       })
       .join("<hr/>")
-    win.document.write(`<!doctype html><html><head><title>${order.order_number}</title>
+    const fulfillment =
+      order.fulfillment_type === "delivery"
+        ? `Domicilio: ${escapeHtml(order.delivery_address)}`
+        : order.fulfillment_type === "dine_in"
+          ? "En sucursal"
+          : "Recoger en sucursal"
+    win.document.write(`<!doctype html><html><head><title>${escapeHtml(order.order_number)}</title>
       <style>
         body{font-family:ui-monospace,Menlo,monospace;padding:16px;color:#111}
         h1{font-size:18px;margin:0 0 8px}
         .muted{color:#555;font-size:12px}
         hr{border:none;border-top:1px dashed #999;margin:8px 0}
       </style></head><body>
-      <h1>${order.order_number}</h1>
-      <div class="muted">${order.customer_name} · ${order.customer_phone}</div>
-      <div class="muted">${order.fulfillment_type === "delivery" ? `Domicilio: ${order.delivery_address}` : order.fulfillment_type === "dine_in" ? "En sucursal" : "Recoger en sucursal"}</div>
+      <h1>${escapeHtml(order.order_number)}</h1>
+      <div class="muted">${escapeHtml(order.customer_name)} · ${escapeHtml(order.customer_phone)}</div>
+      <div class="muted">${fulfillment}</div>
       <hr/>${lines}<hr/>
-      <div>Total: ${money(order.total_amount)}</div>
-      <div class="muted">${order.customer_notes || ""}</div>
-      <script>window.print()</script></body></html>`)
+      <div>Total: ${escapeHtml(money(order.total_amount))}</div>
+      <div class="muted">${escapeHtml(order.customer_notes || "")}</div>
+      </body></html>`)
     win.document.close()
+    win.focus()
+    win.print()
   }
 
   function modalityLabel(type: string) {
@@ -298,7 +308,24 @@ export function OrdersPage() {
               {selected.fulfillment_type === "delivery" && selected.delivery_address ? (
                 <div className="space-y-2 rounded-xl border border-zinc-800 bg-background-tertiary p-3">
                   <p className="text-sm font-medium text-zinc-200">Entrega</p>
-                  <p className="text-sm text-zinc-300">{selected.delivery_address}</p>
+                  <p className="text-sm font-semibold text-white">
+                    {selected.address_line1 || selected.delivery_address}
+                    {selected.address_line2 ? `, ${selected.address_line2}` : ""}
+                  </p>
+                  {(selected.neighborhood || selected.postal_code) ? (
+                    <p className="text-sm text-zinc-400">
+                      {[selected.neighborhood, selected.city, selected.postal_code]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-zinc-300">{selected.delivery_address}</p>
+                  )}
+                  {(selected.address_notes || selected.delivery_references) ? (
+                    <p className="rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-accent">
+                      {selected.address_notes || selected.delivery_references}
+                    </p>
+                  ) : null}
                   {selected.latitude != null && selected.longitude != null ? (
                     <Popover>
                       <Popover.Trigger className="inline-flex cursor-pointer items-center rounded-full border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">

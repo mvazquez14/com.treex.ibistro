@@ -25,7 +25,7 @@
         align-items: center;
         gap: 0.5rem;
         width: 100%;
-        max-width: 20rem;
+        max-width: 28rem;
         border-radius: 0.75rem;
         border: 1px solid rgba(63, 63, 70, 0.9);
         background: #27272a;
@@ -38,8 +38,15 @@
         padding: 0.55rem 0;
         outline: none;
       }
+      .search-field input::-webkit-search-cancel-button { display: none; }
+      .scrollbar-none {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      .scrollbar-none::-webkit-scrollbar { display: none; }
       button.primary, a.primary { background: #FACC15; color: #09090B; font-weight: 600; }
       button.primary:hover, a.primary:hover { background: #FEDD62; }
+      button.primary:active, a.primary:active { transform: scale(0.98); }
       button.primary:disabled { opacity: 0.45; }
       [x-cloak] { display: none !important; }
     </style>

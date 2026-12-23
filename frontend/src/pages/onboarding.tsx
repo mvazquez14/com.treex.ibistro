@@ -1,26 +1,26 @@
 import { Time } from "@internationalized/date"
 import {
   Button,
-  Card,
   Checkbox,
   CheckboxGroup,
   Description,
-  Input,
   Label,
   NumberField,
-  Switch,
-  TextArea,
-  TextField,
   TimeField,
 } from "@heroui/react"
-import { Link as Link2 } from "@gravity-ui/icons"
+import { Check, Link as Link2 } from "@gravity-ui/icons"
 import { useEffect, useMemo, useState } from "react"
 
 import type { ProviderType } from "@/api"
 import { PhoneField } from "@/components/PhoneField"
-import { AddressMapPicker } from "@/components/maps/AddressMapPicker"
+import {
+  AddressMapPicker,
+  emptyStructuredAddress,
+  fromLegacyAddress,
+  type StructuredAddress,
+} from "@/components/maps/AddressMapPicker"
 import { LogoDropZone } from "@/pages/onboarding-dropzone"
-import { Select, SelectItem } from "@/ui/controls"
+import { Input, Select, SelectItem, Switch, Textarea } from "@/ui/controls"
 
 type DayState = {
   id: number
@@ -34,6 +34,17 @@ type WizardState = {
   business_name: string
   rfc: string
   address: string
+  address_line1?: string
+  address_line2?: string
+  neighborhood?: string
+  city?: string
+  state?: string
+  postal_code?: string
+  country?: string
+  address_notes?: string
+  latitude?: number | null
+  longitude?: number | null
+  place_id?: string | null
   min_guests: number
   max_guests: number
   whatsapp_phone: string
@@ -93,6 +104,23 @@ const PROVIDER_LABEL: Record<ProviderType, string> = {
   photo_video: "Fotografía y Video",
 }
 
+const NAME_PLACEHOLDER = "Ej. Tacos El Güero o Terraza Los Olivos"
+const secondaryBtn =
+  "rounded-full bg-zinc-900 border border-zinc-700/80 text-zinc-100 font-semibold"
+const primaryBtn = "rounded-full bg-accent text-accent-foreground font-semibold"
+const stepCard =
+  "rounded-2xl border border-zinc-800/80 bg-background-secondary p-6 sm:p-8 space-y-5"
+
+function looksLikeEmail(value: string): boolean {
+  return value.includes("@")
+}
+
+function sanitizeBusinessName(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim()
+  if (!trimmed || looksLikeEmail(trimmed)) return ""
+  return trimmed
+}
+
 function clock(value: string): Time {
   const [hour, minute] = value.split(":").map((part) => Number(part))
   return new Time(hour || 0, minute || 0)
@@ -103,16 +131,19 @@ function formatClock(value: { hour: number; minute: number } | null, fallback: s
   return `${String(value.hour).padStart(2, "0")}:${String(value.minute).padStart(2, "0")}`
 }
 
+function toggleCategory(current: string[], category: string): string[] {
+  return current.includes(category)
+    ? current.filter((item) => item !== category)
+    : [...current, category]
+}
+
 export function OnboardingWizard() {
   const [step, setStep] = useState(1)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState("")
   const [rfc, setRfc] = useState("")
-  const [address, setAddress] = useState("")
-  const [latitude, setLatitude] = useState<number | null>(null)
-  const [longitude, setLongitude] = useState<number | null>(null)
-  const [placeId, setPlaceId] = useState<string | null>(null)
+  const [location, setLocation] = useState<StructuredAddress>(emptyStructuredAddress())
   const [logo, setLogo] = useState<File | null>(null)
   const [slug, setSlug] = useState("")
   const [slugError, setSlugError] = useState("")
@@ -159,9 +190,9 @@ export function OnboardingWizard() {
       })
       .then((payload) => {
         if (!payload) return
-        setName(payload.business_name)
+        setName(sanitizeBusinessName(payload.business_name))
         setRfc(payload.rfc)
-        setAddress(payload.address)
+        setLocation(fromLegacyAddress(payload))
         setSlug(payload.slug)
         setSlugError(payload.slug_error)
         setBaseUrl(payload.public_base_url)
@@ -257,10 +288,18 @@ export function OnboardingWizard() {
     const body = new FormData()
     body.set("business_name", name)
     body.set("rfc", rfc)
-    body.set("address", address)
-    if (latitude != null) body.set("latitude", String(latitude))
-    if (longitude != null) body.set("longitude", String(longitude))
-    if (placeId) body.set("place_id", placeId)
+    body.set("address", location.formatted_address)
+    body.set("address_line1", location.address_line1)
+    body.set("address_line2", location.address_line2)
+    body.set("neighborhood", location.neighborhood)
+    body.set("city", location.city)
+    body.set("state", location.state)
+    body.set("postal_code", location.postal_code)
+    body.set("country", location.country || "México")
+    body.set("address_notes", location.address_notes)
+    if (location.latitude != null) body.set("latitude", String(location.latitude))
+    if (location.longitude != null) body.set("longitude", String(location.longitude))
+    if (location.place_id) body.set("place_id", location.place_id)
     body.set("min_guests", String(hasCapacity ? minGuests : 1))
     body.set("max_guests", String(hasCapacity ? maxGuests : 1000))
     body.set("whatsapp_phone", whatsapp)
@@ -299,87 +338,105 @@ export function OnboardingWizard() {
   }
 
   const preview = slugError || `Tu micro-landing: ${baseUrl}/c/${slug}`
+  const categoryList = availableCategories.length > 0 ? availableCategories : categories
 
   return (
-    <main className="mx-auto flex min-h-screen w-[70%] flex-col gap-6 bg-background px-4 py-10 text-zinc-100">
-      <header className="flex flex-col gap-4">
-        <img
-          src={`${import.meta.env.BASE_URL}assets/images/ibistro-logo.png`}
-          alt="iBistro"
-          className="h-10 w-auto max-w-[180px] object-contain object-left"
-        />
-        <h1 className="text-5xl font-bold leading-none">Configura tu negocio</h1>
-        <ol className="grid gap-2 sm:grid-cols-3">
-          {STEPS.map((item) => (
-            <li
-              key={item.id}
-              className={`rounded-xl border px-3 py-2 text-sm ${
-                step === item.id
-                  ? "border-accent bg-accent/10 text-accent"
-                  : "border-zinc-700 text-zinc-400"
-              }`}
-            >
-              {item.id}. {item.title}
-            </li>
-          ))}
-        </ol>
-        {error ? (
-          <p className="rounded-lg border border-red-500 px-3 py-2 text-red-300">{error}</p>
-        ) : null}
-      </header>
+    <main className="min-h-screen bg-background text-zinc-100">
+      <div className="mx-auto flex w-[70%] flex-col gap-6 px-4 py-10 sm:px-6">
+        <header className="flex flex-col gap-5">
+          <img
+            src={`${import.meta.env.BASE_URL}assets/images/ibistro-logo.png`}
+            alt="iBistro"
+            className="h-10 w-auto max-w-[180px] object-contain object-left"
+          />
+          <div>
+            <h1 className="text-5xl font-bold leading-none text-white">Configura tu negocio</h1>
+            <p className="mt-2 text-base text-zinc-400">
+              Completa estos pasos para activar tu micro-landing y empezar a recibir solicitudes.
+            </p>
+          </div>
+          <ol className="flex flex-col gap-3 sm:flex-row sm:items-stretch sm:gap-3">
+            {STEPS.map((item) => {
+              const isActive = step === item.id
+              const isDone = step > item.id
+              return (
+                <li
+                  key={item.id}
+                  className={`flex min-w-0 flex-1 items-center gap-3 rounded-full border px-4 py-3 transition-colors ${
+                    isActive
+                      ? "border-accent bg-accent/10 text-accent"
+                      : isDone
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                        : "border-zinc-800 bg-zinc-950/40 text-zinc-400"
+                  }`}
+                >
+                  <span
+                    className={`grid size-8 shrink-0 place-items-center rounded-full border text-sm font-semibold ${
+                      isActive
+                        ? "border-accent bg-accent text-accent-foreground"
+                        : isDone
+                          ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                          : "border-zinc-700 bg-zinc-900 text-zinc-400"
+                    }`}
+                  >
+                    {isDone ? <Check className="size-4" /> : item.id}
+                  </span>
+                  <span className="truncate text-sm font-semibold">{item.title}</span>
+                </li>
+              )
+            })}
+          </ol>
+          {error ? (
+            <p className="rounded-2xl border border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+              {error}
+            </p>
+          ) : null}
+        </header>
 
-      {step === 1 ? (
-        <Card>
-          <Card.Header>
-            <Card.Title>Tu marca</Card.Title>
-          </Card.Header>
-          <Card.Content className="flex flex-col gap-6">
-            <TextField {...field} value={name} onChange={setName}>
-              <Label>Nombre del negocio</Label>
-              <Input {...field} />
-              <Description className={slugError ? "text-red-400" : undefined}>
-                <span className="inline-flex items-center gap-2">
-                  <Link2 className="size-4" />
-                  {preview}
-                </span>
-              </Description>
-            </TextField>
-            <TextField
-              {...field}
-              value={rfc}
-              onChange={(value) => setRfc(value.toUpperCase())}
-            >
-              <Label>RFC</Label>
-              <Input {...field} placeholder="XAXX010101000" />
-            </TextField>
-            <AddressMapPicker
-              label="Dirección"
-              multiline
-              value={{
-                address,
-                latitude,
-                longitude,
-                place_id: placeId,
-              }}
-              onChange={(next) => {
-                setAddress(next.address)
-                setLatitude(next.latitude)
-                setLongitude(next.longitude)
-                setPlaceId(next.place_id)
-              }}
+        {step === 1 ? (
+          <section className={stepCard}>
+            <div>
+              <h2 className="text-2xl font-semibold text-white">Tu marca</h2>
+              <p className="mt-1 text-sm text-zinc-400">
+                Nombre, dirección y logo tal como los verán tus clientes.
+              </p>
+            </div>
+            <Input
+              label="Nombre del negocio"
+              value={name}
+              placeholder={NAME_PLACEHOLDER}
+              onValueChange={setName}
             />
+            <p className={`-mt-2 inline-flex items-center gap-2 text-sm ${slugError ? "text-red-400" : "text-zinc-400"}`}>
+              <Link2 className="size-4 shrink-0" />
+              <span className="break-all">{preview}</span>
+            </p>
+            <Input
+              label="RFC"
+              value={rfc}
+              placeholder="XAXX010101000"
+              onValueChange={(value) => setRfc(value.toUpperCase())}
+            />
+            <div className="space-y-2">
+              <AddressMapPicker
+                label="Dirección del negocio"
+                value={location}
+                onChange={setLocation}
+              />
+            </div>
             <LogoDropZone file={logo} onFile={setLogo} />
-          </Card.Content>
-        </Card>
-      ) : null}
+          </section>
+        ) : null}
 
-      {step === 2 ? (
-        <div className="flex flex-col gap-6">
-          <Card>
-            <Card.Header>
-              <Card.Title>Cómo atiendes</Card.Title>
-            </Card.Header>
-            <Card.Content className="flex flex-col gap-5">
+        {step === 2 ? (
+          <div className="flex flex-col gap-6">
+            <section className={stepCard}>
+              <div>
+                <h2 className="text-2xl font-semibold text-white">Cómo atiendes</h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Selecciona primero tu(s) giro(s); después elige solo categorías aplicables.
+                </p>
+              </div>
               <Select
                 label="Giro del proveedor"
                 selectionMode="multiple"
@@ -398,42 +455,42 @@ export function OnboardingWizard() {
                   </SelectItem>
                 ))}
               </Select>
-              <p className="text-sm text-zinc-400">Selecciona primero tu(s) giro(s); después elige solo categorías aplicables.</p>
-              <CheckboxGroup
-                variant="secondary"
-                value={selected}
-                onChange={setSelected}
-                className="grid gap-3 sm:grid-cols-2"
-              >
-                {(availableCategories.length > 0 ? availableCategories : categories).map((category) => (
-                  <Checkbox
-                    key={category}
-                    value={category}
-                    variant="secondary"
-                    className="rounded-xl border border-zinc-700 p-3 data-[selected=true]:border-accent"
-                  >
-                    <Checkbox.Content>
-                      <Checkbox.Control>
-                        <Checkbox.Indicator />
-                      </Checkbox.Control>
-                      {category}
-                    </Checkbox.Content>
-                  </Checkbox>
-                ))}
-              </CheckboxGroup>
+
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-zinc-200">Categorías</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {categoryList.map((category) => {
+                    const isSelected = selected.includes(category)
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        onClick={() => setSelected((current) => toggleCategory(current, category))}
+                        className={`rounded-2xl border px-4 py-3 text-left text-sm font-medium transition-colors ${
+                          isSelected
+                            ? "border-accent bg-accent/10 text-accent"
+                            : "border-zinc-800 bg-background-tertiary text-zinc-200 hover:border-zinc-600"
+                        }`}
+                      >
+                        {category}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
               {hasRecipes ? (
-              <Switch isSelected={requiresRecipes} onChange={setRequiresRecipes}>
-                <Switch.Content>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                  <span>Mostrar recetas e insumos gastronómicos</span>
-                </Switch.Content>
-              </Switch>
+                <Switch isSelected={requiresRecipes} onChange={setRequiresRecipes}>
+                  <span className="text-sm font-medium text-zinc-200">
+                    Mostrar recetas e insumos gastronómicos
+                  </span>
+                </Switch>
               ) : null}
               {(providerTypes.includes("event_venue") || providerTypes.includes("furniture_rental")) ? (
                 <NumberField {...field} minValue={0} value={depositAmount} onChange={setDepositAmount}>
-                  <Label>Depósito en garantía reembolsable (opcional)</Label>
+                  <Label className="text-sm font-medium text-zinc-200">
+                    Depósito en garantía reembolsable (opcional)
+                  </Label>
                   <NumberField.Group>
                     <NumberField.Input />
                   </NumberField.Group>
@@ -444,38 +501,40 @@ export function OnboardingWizard() {
                   Este giro mostrará enfoque de aforo, turnos y renta de espacio en la micro-landing.
                 </p>
               ) : null}
-            </Card.Content>
-          </Card>
-          <Card>
-            <Card.Header>
-              <Card.Title>Contacto y visibilidad pública</Card.Title>
-            </Card.Header>
-            <Card.Content className="flex flex-col gap-6">
-              {hasCapacity ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <NumberField
-                  {...field}
-                  minValue={1}
-                  value={minGuests}
-                  onChange={(value) => setMinGuests(value)}
-                >
-                  <Label>Mínimo de invitados</Label>
-                  <NumberField.Group>
-                    <NumberField.Input />
-                  </NumberField.Group>
-                </NumberField>
-                <NumberField
-                  {...field}
-                  minValue={1}
-                  value={maxGuests}
-                  onChange={(value) => setMaxGuests(value)}
-                >
-                  <Label>Máximo de invitados</Label>
-                  <NumberField.Group>
-                    <NumberField.Input />
-                  </NumberField.Group>
-                </NumberField>
+            </section>
+
+            <section className={stepCard}>
+              <div>
+                <h2 className="text-2xl font-semibold text-white">Contacto y visibilidad pública</h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Cómo te contactan y qué ven en tu micro-landing.
+                </p>
               </div>
+              {hasCapacity ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <NumberField
+                    {...field}
+                    minValue={1}
+                    value={minGuests}
+                    onChange={(value) => setMinGuests(value)}
+                  >
+                    <Label className="text-sm font-medium text-zinc-200">Mínimo de invitados</Label>
+                    <NumberField.Group>
+                      <NumberField.Input />
+                    </NumberField.Group>
+                  </NumberField>
+                  <NumberField
+                    {...field}
+                    minValue={1}
+                    value={maxGuests}
+                    onChange={(value) => setMaxGuests(value)}
+                  >
+                    <Label className="text-sm font-medium text-zinc-200">Máximo de invitados</Label>
+                    <NumberField.Group>
+                      <NumberField.Input />
+                    </NumberField.Group>
+                  </NumberField>
+                </div>
               ) : null}
               <PhoneField
                 label="WhatsApp"
@@ -497,7 +556,9 @@ export function OnboardingWizard() {
                   <Checkbox.Control>
                     <Checkbox.Indicator />
                   </Checkbox.Control>
-                  Usar el mismo número de WhatsApp
+                  <span className="text-sm font-medium text-zinc-200">
+                    Usar el mismo número de WhatsApp
+                  </span>
                 </Checkbox.Content>
               </Checkbox>
               <PhoneField
@@ -507,113 +568,118 @@ export function OnboardingWizard() {
                 isDisabled={samePhone}
               />
               <Switch isSelected={prices} onChange={setPrices}>
-                <Switch.Content>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                  <span>
-                    Mostrar precios en la micro-landing
-                    <span className="mt-1 block text-sm text-zinc-400">
-                      Los invitados verán el precio de paquetes y extras antes de cotizar.
-                    </span>
+                <span className="text-sm font-medium text-zinc-200">
+                  Mostrar precios en la micro-landing
+                  <span className="mt-1 block text-sm font-normal text-zinc-400">
+                    Los invitados verán el precio de paquetes y extras antes de cotizar.
                   </span>
-                </Switch.Content>
+                </span>
               </Switch>
-            </Card.Content>
-          </Card>
-        </div>
-      ) : null}
+            </section>
+          </div>
+        ) : null}
 
-      {step === 3 ? (
-        <div className="flex flex-col gap-6">
-          <Card>
-            <Card.Header className="flex items-center justify-between gap-3">
-              <Card.Title>Horarios de atención</Card.Title>
-              <Button variant="ghost" onPress={applyMonday}>
-                Aplicar horario de Lunes a toda la semana
-              </Button>
-            </Card.Header>
-            <Card.Content className="flex flex-col gap-4">
-              {days.map((day) => (
-                <div key={day.id} className="grid items-end gap-3 sm:grid-cols-[8rem_1fr_1fr]">
-                  <Checkbox
-                    variant="secondary"
-                    isSelected={day.active}
-                    onChange={(active) =>
-                      setDays((current) =>
-                        current.map((item) => (item.id === day.id ? { ...item, active } : item)),
-                      )
-                    }
-                  >
-                    <Checkbox.Content>
-                      <Checkbox.Control>
-                        <Checkbox.Indicator />
-                      </Checkbox.Control>
-                      {day.label}
-                    </Checkbox.Content>
-                  </Checkbox>
-                  <TimeField
-                    aria-label={`Apertura ${day.label}`}
-                    hourCycle={24}
-                    granularity="minute"
-                    isDisabled={!day.active}
-                    value={clock(day.start)}
-                    onChange={(value) =>
-                      setDays((current) =>
-                        current.map((item) =>
-                          item.id === day.id
-                            ? { ...item, start: formatClock(value, item.start) }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <Label>Apertura</Label>
-                    <TimeField.Group variant="secondary">
-                      <TimeField.Input>
-                        {(segment) => <TimeField.Segment segment={segment} />}
-                      </TimeField.Input>
-                    </TimeField.Group>
-                  </TimeField>
-                  <TimeField
-                    aria-label={`Cierre ${day.label}`}
-                    hourCycle={24}
-                    granularity="minute"
-                    isDisabled={!day.active}
-                    value={clock(day.end)}
-                    onChange={(value) =>
-                      setDays((current) =>
-                        current.map((item) =>
-                          item.id === day.id
-                            ? { ...item, end: formatClock(value, item.end) }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    <Label>Cierre</Label>
-                    <TimeField.Group variant="secondary">
-                      <TimeField.Input>
-                        {(segment) => <TimeField.Segment segment={segment} />}
-                      </TimeField.Input>
-                    </TimeField.Group>
-                  </TimeField>
+        {step === 3 ? (
+          <div className="flex flex-col gap-6">
+            <section className={stepCard}>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h2 className="text-2xl font-semibold text-white">Horarios de atención</h2>
+                  <p className="mt-1 text-sm text-zinc-400">
+                    Define los días y horarios en los que recibes eventos.
+                  </p>
                 </div>
-              ))}
-            </Card.Content>
-          </Card>
-          <Card>
-            <Card.Header>
-              <Card.Title>Capacidad y cobro</Card.Title>
-            </Card.Header>
-            <Card.Content className="flex flex-col gap-6">
+                <Button variant="secondary" className={secondaryBtn} onPress={applyMonday}>
+                  Aplicar horario de Lunes
+                </Button>
+              </div>
+              <div className="flex flex-col gap-4">
+                {days.map((day) => (
+                  <div
+                    key={day.id}
+                    className="grid items-end gap-3 rounded-2xl border border-zinc-800/70 bg-background-tertiary/40 p-4 sm:grid-cols-[8rem_1fr_1fr]"
+                  >
+                    <Checkbox
+                      variant="secondary"
+                      isSelected={day.active}
+                      onChange={(active) =>
+                        setDays((current) =>
+                          current.map((item) => (item.id === day.id ? { ...item, active } : item)),
+                        )
+                      }
+                    >
+                      <Checkbox.Content>
+                        <Checkbox.Control>
+                          <Checkbox.Indicator />
+                        </Checkbox.Control>
+                        <span className="text-sm font-medium text-zinc-200">{day.label}</span>
+                      </Checkbox.Content>
+                    </Checkbox>
+                    <TimeField
+                      aria-label={`Apertura ${day.label}`}
+                      hourCycle={24}
+                      granularity="minute"
+                      isDisabled={!day.active}
+                      value={clock(day.start)}
+                      onChange={(value) =>
+                        setDays((current) =>
+                          current.map((item) =>
+                            item.id === day.id
+                              ? { ...item, start: formatClock(value, item.start) }
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      <Label className="text-sm font-medium text-zinc-200">Apertura</Label>
+                      <TimeField.Group variant="secondary">
+                        <TimeField.Input>
+                          {(segment) => <TimeField.Segment segment={segment} />}
+                        </TimeField.Input>
+                      </TimeField.Group>
+                    </TimeField>
+                    <TimeField
+                      aria-label={`Cierre ${day.label}`}
+                      hourCycle={24}
+                      granularity="minute"
+                      isDisabled={!day.active}
+                      value={clock(day.end)}
+                      onChange={(value) =>
+                        setDays((current) =>
+                          current.map((item) =>
+                            item.id === day.id
+                              ? { ...item, end: formatClock(value, item.end) }
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      <Label className="text-sm font-medium text-zinc-200">Cierre</Label>
+                      <TimeField.Group variant="secondary">
+                        <TimeField.Input>
+                          {(segment) => <TimeField.Segment segment={segment} />}
+                        </TimeField.Input>
+                      </TimeField.Group>
+                    </TimeField>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className={stepCard}>
+              <div>
+                <h2 className="text-2xl font-semibold text-white">Capacidad y cobro</h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Cupo concurrente y formas de pago que aceptas.
+                </p>
+              </div>
               <NumberField
                 {...field}
                 minValue={1}
                 value={concurrent}
                 onChange={(value) => setConcurrent(value)}
               >
-                <Label>Eventos al mismo tiempo</Label>
+                <Label className="text-sm font-medium text-zinc-200">Eventos al mismo tiempo</Label>
                 <NumberField.Group>
                   <NumberField.Input />
                 </NumberField.Group>
@@ -628,15 +694,15 @@ export function OnboardingWizard() {
                 <Checkbox
                   value="cash"
                   variant="secondary"
-                  className="rounded-xl border border-zinc-700 p-3 data-[selected=true]:border-accent"
+                  className="rounded-2xl border border-zinc-800 bg-background-tertiary p-4 data-[selected=true]:border-accent data-[selected=true]:bg-accent/10"
                 >
                   <Checkbox.Content>
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
-                    <span>
+                    <span className="text-sm font-medium text-zinc-200">
                       Efectivo
-                      <span className="block text-sm text-zinc-400">
+                      <span className="mt-1 block text-sm font-normal text-zinc-400">
                         Pago contra entrega o en el evento
                       </span>
                     </span>
@@ -645,47 +711,63 @@ export function OnboardingWizard() {
                 <Checkbox
                   value="transfer"
                   variant="secondary"
-                  className="rounded-xl border border-zinc-700 p-3 data-[selected=true]:border-accent"
+                  className="rounded-2xl border border-zinc-800 bg-background-tertiary p-4 data-[selected=true]:border-accent data-[selected=true]:bg-accent/10"
                 >
                   <Checkbox.Content>
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
-                    <span>
+                    <span className="text-sm font-medium text-zinc-200">
                       Transferencia
-                      <span className="block text-sm text-zinc-400">Depósito interbancario SPEI</span>
+                      <span className="mt-1 block text-sm font-normal text-zinc-400">
+                        Depósito interbancario SPEI
+                      </span>
                     </span>
                   </Checkbox.Content>
                 </Checkbox>
               </CheckboxGroup>
               {payments.includes("transfer") ? (
-                <TextField {...field} value={instructions} onChange={setInstructions}>
-                  <Label>CLABE o instrucciones</Label>
-                  <TextArea {...field} rows={2} />
-                </TextField>
+                <Textarea
+                  label="CLABE o instrucciones"
+                  value={instructions}
+                  onValueChange={setInstructions}
+                />
               ) : null}
-            </Card.Content>
-          </Card>
-        </div>
-      ) : null}
+            </section>
+          </div>
+        ) : null}
 
-      <div className="flex justify-between">
-        {step > 1 ? (
-          <Button variant="outline" onPress={() => setStep((current) => current - 1)}>
-            Atrás
-          </Button>
-        ) : (
-          <span />
-        )}
-        {step < 3 ? (
-          <Button variant="primary" onPress={() => setStep((current) => current + 1)}>
-            Siguiente
-          </Button>
-        ) : (
-          <Button variant="primary" isDisabled={busy} onPress={() => void finish()}>
-            Terminar
-          </Button>
-        )}
+        <div className="flex items-center justify-between gap-3 pt-2">
+          {step > 1 ? (
+            <Button
+              variant="secondary"
+              className={secondaryBtn}
+              onPress={() => setStep((current) => current - 1)}
+            >
+              Atrás
+            </Button>
+          ) : (
+            <span />
+          )}
+          {step < 3 ? (
+            <Button
+              variant="primary"
+              className={primaryBtn}
+              onPress={() => setStep((current) => current + 1)}
+            >
+              Siguiente
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              className={primaryBtn}
+              isDisabled={busy}
+              onPress={() => void finish()}
+            >
+              Finalizar configuración
+            </Button>
+          )}
+        </div>
       </div>
     </main>
   )

@@ -1,4 +1,4 @@
-import { Button, Card } from "@heroui/react"
+import { Button } from "@heroui/react"
 import { useEffect, useState } from "react"
 
 const MAX_BYTES = 5 * 1024 * 1024
@@ -22,9 +22,8 @@ export function LogoDropZone({
   file,
   onFile,
   inputId = "logo-file",
-  heading = "Suelta el logo aquí",
+  heading = "Logo del negocio",
   previewUrl = null,
-  presentation = "card",
 }: LogoDropZoneProps) {
   const [message, setMessage] = useState("")
   const [preview, setPreview] = useState<string | null>(null)
@@ -53,108 +52,70 @@ export function LogoDropZone({
     onFile(next)
   }
 
-  if (presentation === "inline") {
-    return (
-      <div
-        className="flex flex-col gap-4 rounded-2xl border border-dashed border-zinc-700 bg-zinc-800/40 p-4 sm:flex-row sm:items-center"
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault()
-          take(event.dataTransfer.files[0])
-        }}
-      >
-        {preview ? (
-          <img alt="Vista previa" className="size-20 rounded-2xl object-cover" src={preview} />
-        ) : (
-          <div className="grid size-20 place-items-center rounded-2xl bg-zinc-800 text-sm text-zinc-400">
-            Foto
-          </div>
-        )}
-        <div className="min-w-0">
-          <p className="text-sm text-zinc-400">PNG, JPG o WEBP, máximo 5 MB</p>
+  const hasPreview = Boolean(preview || file)
+
+  return (
+    <div
+      className="flex flex-col gap-4 rounded-2xl border border-dashed border-zinc-700/80 bg-zinc-950/60 p-6 transition-colors hover:border-accent/60 sm:flex-row sm:items-center"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault()
+        take(event.dataTransfer.files[0])
+      }}
+    >
+      {preview ? (
+        <img
+          alt="Vista previa del logo"
+          className="h-20 w-20 shrink-0 rounded-xl object-cover"
+          src={preview}
+        />
+      ) : (
+        <div className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-zinc-900 text-sm text-zinc-500">
+          Logo
+        </div>
+      )}
+
+      <div className="min-w-0 flex-1 space-y-3">
+        <div>
+          <p className="text-sm font-medium text-zinc-100">{heading}</p>
+          <p className="mt-1 text-sm text-zinc-400">PNG, JPG o WEBP · máximo 5 MB</p>
           {file ? (
-            <p className="mt-1 truncate text-sm text-zinc-200">
+            <p className="mt-1 truncate text-sm text-zinc-300">
               {file.name} · {formatWeight(file.size)}
             </p>
           ) : null}
           {message ? <p className="mt-1 text-sm text-red-400">{message}</p> : null}
-          <p className="mt-2 text-sm">
-            <button
-              type="button"
-              className="font-medium text-accent"
-              onClick={() => document.getElementById(inputId)?.click()}
-            >
-              Clic para cambiar imagen
-            </button>
-            <span className="mx-2 text-zinc-500">-</span>
-            <button type="button" className="text-zinc-300" onClick={() => onFile(null)}>
-              Restablecer
-            </button>
-          </p>
         </div>
-        <input
-          id={inputId}
-          className="sr-only"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(event) => take(event.target.files?.[0])}
-        />
-      </div>
-    )
-  }
-
-  return (
-    <Card className="border border-dashed border-zinc-600 bg-transparent">
-      <Card.Content className="flex flex-col items-center gap-4 p-6 text-center">
-        {preview ? (
-          <img
-            alt="Vista previa del logo"
-            className="size-24 rounded-2xl object-cover"
-            src={preview}
-          />
-        ) : (
-          <div className="flex size-24 items-center justify-center rounded-2xl bg-[#27272A] text-sm text-zinc-400">
-            Logo
-          </div>
-        )}
-        <div>
-          <p className="font-semibold text-accent">{heading}</p>
-          <p className="mt-1 text-sm text-zinc-400">PNG, JPG o WEBP, máximo 5 MB</p>
-        </div>
-        {file ? (
-          <p className="text-sm text-zinc-300">
-            {file.name} · {formatWeight(file.size)}
-          </p>
-        ) : null}
-        {message ? <p className="text-sm text-red-400">{message}</p> : null}
-        <div className="flex gap-2">
-          <Button variant="secondary" onPress={() => document.getElementById(inputId)?.click()}>
-            {file ? "Cambiar imagen" : "Elegir imagen"}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            className="rounded-full bg-zinc-900 border border-zinc-700/80 text-zinc-100"
+            onPress={() => document.getElementById(inputId)?.click()}
+          >
+            {hasPreview ? "Cambiar imagen" : "Elegir imagen"}
           </Button>
-          {file ? (
-            <Button variant="outline" onPress={() => onFile(null)}>
+          {hasPreview ? (
+            <Button
+              variant="outline"
+              className="rounded-full bg-zinc-900 border border-zinc-700/80 text-zinc-100"
+              onPress={() => {
+                setMessage("")
+                onFile(null)
+              }}
+            >
               Quitar
             </Button>
           ) : null}
         </div>
-        <input
-          id={inputId}
-          className="sr-only"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(event) => take(event.target.files?.[0])}
-        />
-        <div
-          className="w-full rounded-xl border border-zinc-700 px-3 py-6 text-sm text-zinc-400"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            take(event.dataTransfer.files[0])
-          }}
-        >
-          O arrastra el archivo a esta zona
-        </div>
-      </Card.Content>
-    </Card>
+      </div>
+
+      <input
+        id={inputId}
+        className="sr-only"
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(event) => take(event.target.files?.[0])}
+      />
+    </div>
   )
 }

@@ -47,6 +47,14 @@ class Tenant(SQLModel, table=True):
     business_name: str = Field(max_length=255)
     rfc: str = Field(default="", max_length=20)
     address: str = Field(default="", max_length=500)
+    address_line1: str | None = Field(default=None, max_length=255)
+    address_line2: str | None = Field(default=None, max_length=120)
+    neighborhood: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=120)
+    postal_code: str | None = Field(default=None, max_length=20)
+    country: str = Field(default="México", max_length=80)
+    address_notes: str | None = Field(default=None, sa_column=text_column(nullable=True))
     latitude: float | None = Field(default=None, sa_column=Column(Float, nullable=True))
     longitude: float | None = Field(
         default=None, sa_column=Column(Float, nullable=True)
@@ -117,6 +125,7 @@ class Tenant(SQLModel, table=True):
     )
     has_active_plan: bool = Field(default=False)
     onboarding_completed: bool = Field(default=False)
+    tutorial_completed: bool = Field(default=False)
     is_verified_concierge: bool = Field(default=False)
     concierge_priority_score: int = Field(
         default=100,

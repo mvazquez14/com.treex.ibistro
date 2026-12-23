@@ -4,7 +4,11 @@ import { useMemo, useState } from "react"
 import { toast } from "@heroui/react"
 
 import { api, jsonBody, money } from "@/api"
-import { AddressMapPicker } from "@/components/maps/AddressMapPicker"
+import {
+  AddressMapPicker,
+  emptyStructuredAddress,
+  type StructuredAddress,
+} from "@/components/maps/AddressMapPicker"
 import { Button, Input } from "@/ui/controls"
 
 type Category = { id: string; name: string; is_active: boolean }
@@ -107,10 +111,9 @@ export function RestaurantPosPage() {
   const [customerName, setCustomerName] = useState("")
   const [customerPhone, setCustomerPhone] = useState("")
   const [zoneId, setZoneId] = useState("")
-  const [address, setAddress] = useState("")
-  const [latitude, setLatitude] = useState<number | null>(null)
-  const [longitude, setLongitude] = useState<number | null>(null)
-  const [placeId, setPlaceId] = useState<string | null>(null)
+  const [deliveryLocation, setDeliveryLocation] = useState<StructuredAddress>(
+    emptyStructuredAddress(),
+  )
   const [scheduleMode, setScheduleMode] = useState<"now" | "later">("now")
   const [scheduleDate, setScheduleDate] = useState("")
   const [scheduleTime, setScheduleTime] = useState("")
@@ -278,7 +281,10 @@ export function RestaurantPosPage() {
       if (!customerName.trim() || !customerPhone.trim()) {
         throw new Error("Indica cliente y WhatsApp")
       }
-      if (fulfillment === "delivery" && (!zoneId || !address.trim())) {
+      if (
+        fulfillment === "delivery" &&
+        (!zoneId || !deliveryLocation.formatted_address.trim())
+      ) {
         throw new Error("Completa zona y dirección de entrega")
       }
       let scheduledFor: string | null = null
@@ -294,11 +300,21 @@ export function RestaurantPosPage() {
           customer_phone: customerPhone.trim(),
           fulfillment_type: fulfillment,
           delivery_zone_id: fulfillment === "delivery" ? zoneId : null,
-          delivery_address: fulfillment === "delivery" ? address.trim() : "",
-          latitude: fulfillment === "delivery" ? latitude : null,
-          longitude: fulfillment === "delivery" ? longitude : null,
-          place_id: fulfillment === "delivery" ? placeId : null,
-          delivery_references: "",
+          delivery_address:
+            fulfillment === "delivery" ? deliveryLocation.formatted_address.trim() : "",
+          address_line1: fulfillment === "delivery" ? deliveryLocation.address_line1 : null,
+          address_line2: fulfillment === "delivery" ? deliveryLocation.address_line2 : null,
+          neighborhood: fulfillment === "delivery" ? deliveryLocation.neighborhood : null,
+          city: fulfillment === "delivery" ? deliveryLocation.city : null,
+          state: fulfillment === "delivery" ? deliveryLocation.state : null,
+          postal_code: fulfillment === "delivery" ? deliveryLocation.postal_code : null,
+          country: fulfillment === "delivery" ? deliveryLocation.country || "México" : null,
+          address_notes: fulfillment === "delivery" ? deliveryLocation.address_notes : null,
+          latitude: fulfillment === "delivery" ? deliveryLocation.latitude : null,
+          longitude: fulfillment === "delivery" ? deliveryLocation.longitude : null,
+          place_id: fulfillment === "delivery" ? deliveryLocation.place_id : null,
+          delivery_references:
+            fulfillment === "delivery" ? deliveryLocation.address_notes : "",
           payment_method: paymentMethod,
           customer_notes: null,
           scheduled_for: scheduledFor,
@@ -337,7 +353,7 @@ export function RestaurantPosPage() {
       setCart([])
       setCustomerName("")
       setCustomerPhone("")
-      setAddress("")
+      setDeliveryLocation(emptyStructuredAddress())
       setScheduleMode("now")
       await client.invalidateQueries({ queryKey: ["restaurant-orders"] })
       await client.invalidateQueries({ queryKey: ["restaurant-order-counts"] })
@@ -477,19 +493,9 @@ export function RestaurantPosPage() {
               </select>
             </label>
             <AddressMapPicker
-              label="Dirección"
-              value={{
-                address,
-                latitude,
-                longitude,
-                place_id: placeId,
-              }}
-              onChange={(next) => {
-                setAddress(next.address)
-                setLatitude(next.latitude)
-                setLongitude(next.longitude)
-                setPlaceId(next.place_id)
-              }}
+              label="Dirección de entrega"
+              value={deliveryLocation}
+              onChange={setDeliveryLocation}
             />
           </>
         ) : null}

@@ -65,11 +65,79 @@
       return "https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng
     }
 
-    function reverseGeocode(geocoder, latLng, done) {
+    function componentMap(components) {
+      var byType = {}
+      ;(components || []).forEach(function (component) {
+        var longName = (component.long_name || "").trim()
+        ;(component.types || []).forEach(function (typeName) {
+          if (!byType[typeName] && longName) byType[typeName] = longName
+        })
+      })
+      return byType
+    }
+
+    function formatOneLine(parts) {
+      var street = (parts.address_line1 || "").trim()
+      var interior = (parts.address_line2 || "").trim()
+      var line1 = street && interior ? street + ", " + interior : street || interior
+      var chunks = [
+        line1,
+        (parts.neighborhood || "").trim(),
+        (parts.city || "").trim(),
+        (parts.state || "").trim(),
+        (parts.postal_code || "").trim(),
+      ].filter(Boolean)
+      var line = chunks.join(", ")
+      var country = (parts.country || "México").trim()
+      if (line && country && line.toLowerCase().indexOf(country.toLowerCase()) === -1) {
+        line = line + ", " + country
+      }
+      return (line || parts.formatted_address || parts.address || "").slice(0, 500)
+    }
+
+    function parseComponents(components, meta) {
+      meta = meta || {}
+      var byType = componentMap(components)
+      var route = byType.route || ""
+      var streetNumber = byType.street_number || ""
+      var address_line1 =
+        route && streetNumber ? route + " " + streetNumber : route || streetNumber
+      var next = {
+        address_line1: address_line1,
+        address_line2: meta.address_line2 || "",
+        neighborhood:
+          byType.sublocality_level_1 || byType.neighborhood || byType.sublocality || "",
+        city: byType.locality || byType.administrative_area_level_2 || "",
+        state: byType.administrative_area_level_1 || "",
+        postal_code: byType.postal_code || "",
+        country: byType.country || "México",
+        address_notes: meta.address_notes || "",
+        latitude: meta.latitude != null ? meta.latitude : null,
+        longitude: meta.longitude != null ? meta.longitude : null,
+        place_id: meta.place_id || null,
+        formatted_address: "",
+        address: "",
+      }
+      next.formatted_address =
+        formatOneLine(next) || meta.formatted_address || meta.address || ""
+      next.address = next.formatted_address
+      return next
+    }
+
+    function reverseGeocode(geocoder, latLng, done, notes) {
       geocoder.geocode({ location: latLng }, function (results, status) {
         if (status !== "OK" || !results || !results[0]) {
           done({
             address: latLng.lat().toFixed(5) + ", " + latLng.lng().toFixed(5),
+            formatted_address: latLng.lat().toFixed(5) + ", " + latLng.lng().toFixed(5),
+            address_line1: "",
+            address_line2: "",
+            neighborhood: "",
+            city: "",
+            state: "",
+            postal_code: "",
+            country: "México",
+            address_notes: notes || "",
             latitude: latLng.lat(),
             longitude: latLng.lng(),
             place_id: null,
@@ -77,12 +145,15 @@
           return
         }
         var place = results[0]
-        done({
-          address: place.formatted_address || "",
-          latitude: latLng.lat(),
-          longitude: latLng.lng(),
-          place_id: place.place_id || null,
-        })
+        done(
+          parseComponents(place.address_components, {
+            formatted_address: place.formatted_address || "",
+            latitude: latLng.lat(),
+            longitude: latLng.lng(),
+            place_id: place.place_id || null,
+            address_notes: notes || "",
+          }),
+        )
       })
     }
 
@@ -112,7 +183,7 @@
       var sessionToken = new google.maps.places.AutocompleteSessionToken()
       var autocomplete = new google.maps.places.Autocomplete(input, {
         componentRestrictions: { country: "mx" },
-        fields: ["formatted_address", "geometry", "place_id", "name"],
+        fields: ["formatted_address", "geometry", "place_id", "name", "address_components"],
         sessionToken: sessionToken,
       })
       autocomplete.bindTo("bounds", map)
@@ -123,23 +194,26 @@
         map.setCenter(loc)
         map.setZoom(16)
         marker.setPosition(loc)
-        onChange({
-          address: place.formatted_address || place.name || input.value,
-          latitude: loc.lat(),
-          longitude: loc.lng(),
-          place_id: place.place_id || null,
-        })
+        onChange(
+          parseComponents(place.address_components, {
+            formatted_address: place.formatted_address || place.name || input.value,
+            latitude: loc.lat(),
+            longitude: loc.lng(),
+            place_id: place.place_id || null,
+            address_notes: options.notes || "",
+          }),
+        )
         sessionToken = new google.maps.places.AutocompleteSessionToken()
         autocomplete.setOptions({ sessionToken: sessionToken })
       })
       map.addListener("click", function (event) {
         if (!event.latLng) return
         marker.setPosition(event.latLng)
-        reverseGeocode(geocoder, event.latLng, onChange)
+        reverseGeocode(geocoder, event.latLng, onChange, options.notes || "")
       })
       marker.addListener("dragend", function (event) {
         if (!event.latLng) return
-        reverseGeocode(geocoder, event.latLng, onChange)
+        reverseGeocode(geocoder, event.latLng, onChange, options.notes || "")
       })
       return {
         useMyLocation: function (onError) {
@@ -153,7 +227,7 @@
               map.setCenter(latLng)
               map.setZoom(16)
               marker.setPosition(latLng)
-              reverseGeocode(geocoder, latLng, onChange)
+              reverseGeocode(geocoder, latLng, onChange, options.notes || "")
             },
             function () {
               if (onError) onError("No se pudo obtener tu ubicación")
@@ -196,12 +270,36 @@
     initial = initial || {}
     return {
       address: initial.address || "",
+      formatted_address: initial.formatted_address || initial.address || "",
+      address_line1: initial.address_line1 || "",
+      address_line2: initial.address_line2 || "",
+      neighborhood: initial.neighborhood || "",
+      city: initial.city || "",
+      state: initial.state || "",
+      postal_code: initial.postal_code || "",
+      country: initial.country || "México",
+      address_notes: initial.address_notes || "",
       latitude: initial.latitude != null ? initial.latitude : null,
       longitude: initial.longitude != null ? initial.longitude : null,
       place_id: initial.place_id || null,
       enabled: false,
       error: "",
       _ctl: null,
+      applyStructured(next) {
+        this.address = next.address || next.formatted_address || this.address
+        this.formatted_address = next.formatted_address || next.address || ""
+        this.address_line1 = next.address_line1 || ""
+        this.address_line2 = next.address_line2 || this.address_line2 || ""
+        this.neighborhood = next.neighborhood || ""
+        this.city = next.city || ""
+        this.state = next.state || ""
+        this.postal_code = next.postal_code || ""
+        this.country = next.country || "México"
+        if (next.address_notes != null) this.address_notes = next.address_notes
+        this.latitude = next.latitude
+        this.longitude = next.longitude
+        this.place_id = next.place_id
+      },
       async init() {
         var config = await window.IbistroMaps.fetchConfig()
         this.enabled = !!(config && config.enabled && config.google_maps_api_key)
@@ -213,15 +311,13 @@
             input: this.$refs.input,
             mapEl: this.$refs.map,
             defaults: config,
+            notes: this.address_notes,
             initial: {
               latitude: this.latitude,
               longitude: this.longitude,
             },
             onChange: function (next) {
-              self.address = next.address
-              self.latitude = next.latitude
-              self.longitude = next.longitude
-              self.place_id = next.place_id
+              self.applyStructured(next)
               self.error = ""
               if (typeof self.onPicked === "function") self.onPicked(next)
             },
@@ -323,6 +419,13 @@
       fulfillment: "pickup",
       deliveryZoneId: "",
       deliveryAddress: "",
+      deliveryAddressLine1: "",
+      deliveryAddressLine2: "",
+      deliveryNeighborhood: "",
+      deliveryCity: "",
+      deliveryState: "",
+      deliveryPostalCode: "",
+      deliveryCountry: "México",
       deliveryLatitude: null,
       deliveryLongitude: null,
       deliveryPlaceId: null,
@@ -371,12 +474,21 @@
             input: this.$refs.deliveryInput,
             mapEl: this.$refs.deliveryMap,
             defaults: maps,
+            notes: this.deliveryReferences,
             initial: {
               latitude: this.deliveryLatitude,
               longitude: this.deliveryLongitude,
             },
             onChange: function (next) {
-              self.deliveryAddress = next.address
+              self.deliveryAddress = next.address || next.formatted_address || ""
+              self.deliveryAddressLine1 = next.address_line1 || ""
+              self.deliveryAddressLine2 = next.address_line2 || self.deliveryAddressLine2 || ""
+              self.deliveryNeighborhood = next.neighborhood || ""
+              self.deliveryCity = next.city || ""
+              self.deliveryState = next.state || ""
+              self.deliveryPostalCode = next.postal_code || ""
+              self.deliveryCountry = next.country || "México"
+              if (next.address_notes) self.deliveryReferences = next.address_notes
               self.deliveryLatitude = next.latitude
               self.deliveryLongitude = next.longitude
               self.deliveryPlaceId = next.place_id
@@ -404,6 +516,37 @@
           return (item.name || "").toLowerCase().includes(needle)
             || (item.description || "").toLowerCase().includes(needle)
         })
+      },
+      activeCategoryName() {
+        const match = this.categories.find((row) => row.id === this.activeCategory)
+        return match ? match.name : ""
+      },
+      itemNeedsChoice(item) {
+        return (item.modifier_groups || []).length > 0
+      },
+      itemFromPrice(item) {
+        let total = Number(item.base_price || 0)
+        ;(item.modifier_groups || []).forEach((group) => {
+          const needed = Number(group.min_selections || 0)
+          if (needed < 1) return
+          const prices = (group.options || [])
+            .filter((option) => option.is_available !== false)
+            .map((option) => Number(option.price_delta || 0))
+            .sort((a, b) => a - b)
+          for (let index = 0; index < needed; index += 1) {
+            total += Number(prices[index] || 0)
+          }
+        })
+        return total
+      },
+      itemPriceLabel(item) {
+        if (Number(item.base_price || 0) > 0) return this.money(item.base_price)
+        const from = this.itemFromPrice(item)
+        if (from > 0) return "Desde " + this.money(from)
+        return "Según opciones"
+      },
+      itemPriceIsFixed(item) {
+        return Number(item.base_price || 0) > 0
       },
       openItem(item) {
         this.modalItem = item
@@ -589,6 +732,14 @@
             fulfillment_type: this.fulfillment,
             delivery_zone_id: this.fulfillment === "delivery" ? this.deliveryZoneId : null,
             delivery_address: this.fulfillment === "delivery" ? this.deliveryAddress.trim() : "",
+            address_line1: this.fulfillment === "delivery" ? this.deliveryAddressLine1 : null,
+            address_line2: this.fulfillment === "delivery" ? this.deliveryAddressLine2 : null,
+            neighborhood: this.fulfillment === "delivery" ? this.deliveryNeighborhood : null,
+            city: this.fulfillment === "delivery" ? this.deliveryCity : null,
+            state: this.fulfillment === "delivery" ? this.deliveryState : null,
+            postal_code: this.fulfillment === "delivery" ? this.deliveryPostalCode : null,
+            country: this.fulfillment === "delivery" ? this.deliveryCountry || "México" : null,
+            address_notes: this.fulfillment === "delivery" ? this.deliveryReferences.trim() : null,
             latitude: this.fulfillment === "delivery" ? this.deliveryLatitude : null,
             longitude: this.fulfillment === "delivery" ? this.deliveryLongitude : null,
             place_id: this.fulfillment === "delivery" ? this.deliveryPlaceId : null,
@@ -873,39 +1024,64 @@
         <h2 class="text-xl font-semibold text-white">Ordena directo de nuestro menú</h2>
         <p class="mt-1 text-sm text-zinc-400">Elige platillos, personaliza y envía tu pedido.</p>
       </div>
-      <label class="search-field">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 1 0 3.45 9.74l3.16 3.15.7-.7-3.15-3.16A5.5 5.5 0 0 0 6.5 1zm0 1a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
-        <input type="search" x-model="search" placeholder="Buscar platillo…" aria-label="Buscar platillo">
-      </label>
       <template x-if="loading"><p class="text-sm text-zinc-400">Cargando carta…</p></template>
       <template x-if="error"><p class="text-sm text-[#D7376E]" x-text="error"></p></template>
-      <div class="sticky top-16 z-10 -mx-2 flex gap-2 overflow-x-auto bg-zinc-950/80 px-2 py-2 backdrop-blur" x-show="!loading">
-        <template x-for="category in categories" :key="category.id">
-          <button type="button" class="shrink-0 rounded-full border px-3 py-1.5 text-sm" :class="activeCategory === category.id ? 'border-[#FACC15] bg-[#FACC15] text-[#060604] font-semibold' : 'border-zinc-700 text-zinc-300'" @click="activeCategory = category.id" x-text="category.name"></button>
+      <div class="scrollbar-none sticky top-0 z-10 -mx-2 flex gap-2 overflow-x-auto bg-zinc-950/80 px-2 py-2 backdrop-blur lg:hidden" x-show="!loading">
+        <template x-for="category in categories" :key="'chip-' + category.id">
+          <button type="button" class="shrink-0 rounded-full border px-3 py-1.5 text-sm" :class="activeCategory === category.id ? 'border-[#FACC15] bg-[#FACC15] text-[#060604] font-semibold' : 'border-zinc-700 text-zinc-300'" @click="activeCategory = category.id">
+            <span x-text="category.name"></span>
+            <span class="ml-1 text-xs opacity-70" x-text="(category.items || []).length"></span>
+          </button>
         </template>
       </div>
-      <template x-for="category in categories" :key="'block-' + category.id">
-        <div x-show="!activeCategory || activeCategory === category.id" class="space-y-3">
-          <h3 class="text-lg font-semibold text-white" x-text="category.name"></h3>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <template x-for="item in filteredItems(category)" :key="item.id">
-              <article class="rounded-2xl border border-zinc-800 p-4">
-                <template x-if="item.photo_url">
-                  <img :src="item.photo_url" :alt="item.name" class="mb-3 h-36 w-full rounded-xl object-cover" loading="lazy">
-                </template>
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-base font-semibold text-white" x-text="item.name"></p>
-                    <p class="mt-1 text-sm text-zinc-400" x-text="item.description"></p>
-                    <p class="mt-2 text-sm font-semibold text-[#FACC15]" x-show="showPrices" x-text="money(item.base_price)"></p>
-                  </div>
-                  <button type="button" class="primary shrink-0 rounded-full px-3 py-2 text-sm" @click="addSimple(item)">+ Agregar</button>
-                </div>
-              </article>
+      <div class="lg:flex lg:items-start lg:gap-6" x-show="!loading">
+        <aside class="scrollbar-none hidden lg:sticky lg:top-6 lg:block lg:w-64 lg:shrink-0 lg:self-start lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <nav class="space-y-1" aria-label="Categorías del menú">
+            <template x-for="category in categories" :key="'side-' + category.id">
+              <button type="button" class="flex w-full items-center justify-between gap-2 rounded-xl border-l-2 px-3 py-2 text-left text-sm" :class="activeCategory === category.id ? 'border-[#FFC72C] bg-yellow-400/10 font-semibold text-white' : 'border-transparent text-zinc-400 hover:bg-zinc-900/60 hover:text-white'" @click="activeCategory = category.id">
+                <span class="min-w-0 truncate" x-text="category.name"></span>
+                <span class="shrink-0 tabular-nums text-xs text-zinc-500" x-text="(category.items || []).length"></span>
+              </button>
             </template>
+          </nav>
+        </aside>
+        <div class="min-w-0 flex-1 space-y-4">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <h3 class="text-lg font-semibold text-white" x-text="activeCategoryName()"></h3>
+            <label class="search-field w-full max-w-md">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6.5 1a5.5 5.5 0 1 0 3.45 9.74l3.16 3.15.7-.7-3.15-3.16A5.5 5.5 0 0 0 6.5 1zm0 1a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
+              <input type="search" x-model="search" placeholder="Buscar platillo…" aria-label="Buscar platillo">
+              <button type="button" class="shrink-0 rounded-full px-2 py-1 text-sm text-zinc-400 hover:text-white" x-show="search.trim()" x-cloak @click="search = ''" aria-label="Limpiar búsqueda">✕</button>
+            </label>
           </div>
+          <template x-for="category in categories" :key="'block-' + category.id">
+            <div x-show="activeCategory === category.id">
+              <p class="text-sm text-zinc-400" x-show="filteredItems(category).length === 0">No hay platillos que coincidan con tu búsqueda.</p>
+              <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <template x-for="item in filteredItems(category)" :key="item.id">
+                  <article class="flex h-full flex-col justify-between rounded-2xl border border-zinc-800 p-4">
+                    <div>
+                      <template x-if="item.photo_url">
+                        <img :src="item.photo_url" :alt="item.name" class="mb-3 h-36 w-full rounded-xl object-cover" loading="lazy">
+                      </template>
+                      <p class="text-base font-semibold text-white" x-text="item.name"></p>
+                      <p class="mt-1 text-sm text-zinc-400" x-show="item.description" x-text="item.description"></p>
+                    </div>
+                    <div class="mt-4 flex items-center justify-between gap-3">
+                      <p
+                        x-show="showPrices"
+                        :class="itemPriceIsFixed(item) ? 'text-sm font-semibold text-[#FACC15]' : 'text-xs font-medium text-zinc-400'"
+                        x-text="itemPriceLabel(item)"
+                      ></p>
+                      <button type="button" class="primary shrink-0 rounded-full px-3 py-2 text-sm" @click="addSimple(item)" x-text="itemNeedsChoice(item) ? 'Elegir' : '+ Agregar'"></button>
+                    </div>
+                  </article>
+                </template>
+              </div>
+            </div>
+          </template>
         </div>
-      </template>
+      </div>
     </div>
 
     <div class="fixed inset-x-0 bottom-4 z-30 mx-auto w-[min(36rem,calc(100%-2rem))]" x-show="cartCount() > 0 && !checkoutOpen && !modalItem">
@@ -1030,12 +1206,12 @@
                   </template>
                 </select>
               </label>
-              <label class="block text-sm">Dirección
+              <label class="block text-sm">Buscar dirección
                 <input
                   class="mt-1"
                   x-ref="deliveryInput"
                   x-model="deliveryAddress"
-                  placeholder="Calle, número, colonia"
+                  placeholder="Calle, colonia o lugar"
                 >
               </label>
               <div
@@ -1043,9 +1219,29 @@
                 class="h-56 w-full overflow-hidden rounded-xl border border-zinc-800/80"
                 x-show="deliveryMapsEnabled"
               ></div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block text-sm">Calle y número
+                  <input class="mt-1" x-model="deliveryAddressLine1" placeholder="Av. México 1234">
+                </label>
+                <label class="block text-sm">Interior / Depto
+                  <input class="mt-1" x-model="deliveryAddressLine2" placeholder="Opcional">
+                </label>
+                <label class="block text-sm">Colonia
+                  <input class="mt-1" x-model="deliveryNeighborhood">
+                </label>
+                <label class="block text-sm">Ciudad
+                  <input class="mt-1" x-model="deliveryCity">
+                </label>
+                <label class="block text-sm">Estado
+                  <input class="mt-1" x-model="deliveryState">
+                </label>
+                <label class="block text-sm">Código postal
+                  <input class="mt-1" x-model="deliveryPostalCode">
+                </label>
+              </div>
               <div class="flex flex-wrap gap-2" x-show="deliveryMapsEnabled">
                 <button type="button" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm" @click="useDeliveryLocation()">
-                  Usar mi ubicación actual
+                  Usar mi ubicación
                 </button>
                 <a
                   class="inline-flex items-center rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-200"
@@ -1053,11 +1249,11 @@
                   :href="'https://www.google.com/maps/search/?api=1&query=' + deliveryLatitude + ',' + deliveryLongitude"
                   target="_blank"
                   rel="noreferrer"
-                >Abrir en Google Maps</a>
+                >Abrir en Google Maps ↗</a>
               </div>
               <p class="text-sm text-[#D7376E]" x-show="deliveryMapError" x-text="deliveryMapError"></p>
-              <label class="block text-sm">Referencias
-                <input class="mt-1" x-model="deliveryReferences" placeholder="Entre calles, color de fachada…">
+              <label class="block text-sm">Notas / Referencias de llegada
+                <textarea class="mt-1" rows="2" x-model="deliveryReferences" placeholder="Ej. Casa con reja blanca, tocar timbre 3"></textarea>
               </label>
             </div>
           </template>
@@ -1323,21 +1519,52 @@
         <label class="block text-sm font-medium text-zinc-200">WhatsApp / Teléfono<input name="phone" x-model="phone" placeholder="+523312345678" required></label>
         <input type="hidden" name="whatsapp_phone" :value="phone">
         <label class="block text-sm font-medium text-zinc-200">Correo electrónico<input name="email" type="email"></label>
-        <div class="space-y-2" x-data="addressMapPicker({})" x-init="init()">
-          <label class="block text-sm font-medium text-zinc-200">Dirección o colonia del evento
-            <input name="venue_address" x-ref="input" x-model="address" required placeholder="Calle, número, colonia">
+        <div class="space-y-3" x-data="addressMapPicker({})" x-init="init()">
+          <label class="block text-sm font-medium text-zinc-200">Buscar dirección del evento
+            <input name="venue_address" x-ref="input" x-model="address" required placeholder="Calle, colonia o lugar">
           </label>
           <input type="hidden" name="latitude" :value="latitude != null ? latitude : ''">
           <input type="hidden" name="longitude" :value="longitude != null ? longitude : ''">
           <input type="hidden" name="place_id" :value="place_id || ''">
+          <input type="hidden" name="address_line1" :value="address_line1">
+          <input type="hidden" name="address_line2" :value="address_line2">
+          <input type="hidden" name="neighborhood" :value="neighborhood">
+          <input type="hidden" name="city" :value="city">
+          <input type="hidden" name="state" :value="state">
+          <input type="hidden" name="postal_code" :value="postal_code">
+          <input type="hidden" name="country" :value="country || 'México'">
+          <input type="hidden" name="address_notes" :value="address_notes">
           <div
             x-ref="map"
             class="h-56 w-full overflow-hidden rounded-xl border border-zinc-800/80"
             x-show="enabled"
           ></div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-sm font-medium text-zinc-200">Calle y número
+              <input class="mt-1" x-model="address_line1" placeholder="Av. México 1234">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Interior / Depto
+              <input class="mt-1" x-model="address_line2" placeholder="Opcional">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Colonia
+              <input class="mt-1" x-model="neighborhood">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Ciudad
+              <input class="mt-1" x-model="city">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Estado
+              <input class="mt-1" x-model="state">
+            </label>
+            <label class="block text-sm font-medium text-zinc-200">Código postal
+              <input class="mt-1" x-model="postal_code">
+            </label>
+          </div>
+          <label class="block text-sm font-medium text-zinc-200">Notas / Referencias de llegada
+            <textarea class="mt-1" rows="2" x-model="address_notes" placeholder="Ej. Casa con reja blanca, tocar timbre 3"></textarea>
+          </label>
           <div class="flex flex-wrap gap-2" x-show="enabled">
             <button type="button" class="rounded-lg border border-zinc-700 px-3 py-2 text-sm" @click="useMyLocation()">
-              Usar mi ubicación actual
+              Usar mi ubicación
             </button>
             <a
               class="inline-flex items-center rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-200"
@@ -1345,7 +1572,9 @@
               :href="'https://www.google.com/maps/search/?api=1&query=' + latitude + ',' + longitude"
               target="_blank"
               rel="noreferrer"
-            >Abrir en Google Maps</a>
+            >Abrir en Google Maps ↗</a>
+            <span class="text-sm tabular-nums text-zinc-400" x-show="latitude != null && longitude != null"
+              x-text="Number(latitude).toFixed(6) + ', ' + Number(longitude).toFixed(6)"></span>
           </div>
           <p class="text-sm text-[#D7376E]" x-show="error" x-text="error"></p>
         </div>

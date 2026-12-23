@@ -68,6 +68,14 @@ class LandingPage(BaseModel):
     business_name: str
     rfc: str
     address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -210,6 +218,14 @@ class PublicQuoteIn(BaseModel):
     whatsapp_phone: str
     email: str | None = None
     venue_address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
@@ -341,6 +357,14 @@ class QuoteDetail(BaseModel):
     end_time: str = ""
     setup_time: str = ""
     venue_address: str
+    address_line1: str | None = None
+    address_line2: str | None = None
+    neighborhood: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str = "México"
+    address_notes: str | None = None
     latitude: float | None = None
     longitude: float | None = None
     place_id: str | None = None
